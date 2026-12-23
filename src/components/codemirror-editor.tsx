@@ -29,7 +29,6 @@ import {
 } from "@codemirror/language"
 import { search, searchKeymap } from "@codemirror/search"
 import { tags } from "@lezer/highlight"
-import { useTheme } from "@/components/theme-provider"
 import { cn } from "@/lib/utils"
 
 export interface CodeMirrorEditorOptions {
@@ -65,6 +64,7 @@ export interface CodeMirrorEditorProps {
   options?: CodeMirrorEditorOptions
   keybindings?: KeyBinding[]
   onReady?: (view: EditorView) => void
+  theme?: "light" | "dark" | "auto"
   className?: string
   bordered?: boolean
 }
@@ -177,6 +177,7 @@ export const CodeMirrorEditor = React.forwardRef<
     options,
     keybindings,
     onReady,
+    theme = "auto",
     className,
     bordered,
   },
@@ -184,7 +185,20 @@ export const CodeMirrorEditor = React.forwardRef<
 ) {
   const hostRef = React.useRef<HTMLDivElement>(null)
   const viewRef = React.useRef<EditorView | null>(null)
-  const { isDark } = useTheme()
+  const [domDark, setDomDark] = React.useState(() =>
+    typeof document !== "undefined" &&
+    document.documentElement.classList.contains("dark")
+  )
+  React.useEffect(() => {
+    if (theme !== "auto" || typeof document === "undefined") return
+    const el = document.documentElement
+    const sync = () => setDomDark(el.classList.contains("dark"))
+    sync()
+    const obs = new MutationObserver(sync)
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] })
+    return () => obs.disconnect()
+  }, [theme])
+  const isDark = theme === "dark" ? true : theme === "light" ? false : domDark
 
   const onChangeRef = React.useRef(onChange)
   onChangeRef.current = onChange
