@@ -123,8 +123,22 @@ test.describe("Offline Markdown Editor - Full Application Flow", () => {
     await page.keyboard.press("Enter")
     await page.keyboard.press("Enter")
 
-    // Use toolbar Bold button
+    // Use toolbar Bold button (leaves "bold text" selected on the active cursor line)
     await page.getByRole("button", { name: "Bold" }).click()
+
+    const selectionBg = page.locator(".cm-selectionBackground").first()
+    await expect(selectionBg).toBeVisible()
+    const colors = await page.evaluate(() => {
+      const sel = document.querySelector(".cm-selectionBackground")
+      const line = document.querySelector(".cm-activeLine")
+      return {
+        selection: sel ? getComputedStyle(sel).backgroundColor : "",
+        activeLine: line ? getComputedStyle(line).backgroundColor : "",
+      }
+    })
+    expect(colors.selection).not.toBe("")
+    expect(colors.activeLine).toMatch(/^rgba\(/)
+    expect(colors.selection).not.toBe(colors.activeLine)
 
     const preview = page.locator('[data-slot="markdown-preview"]')
     await expect(

@@ -666,7 +666,7 @@ export function App() {
         key={activeId}
         modelPath={`note-${activeId}.md`}
         height="100%"
-        className="[&>div]:rounded-none [&>div]:border-0 [&>div]:shadow-none"
+        className="[&>div]:rounded-none [&>div]:border-0 [&>div]:bg-background [&>div]:shadow-none"
         value={value}
         onChange={handleChange}
         editorOptions={editorOptions}
