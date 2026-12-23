@@ -1,26 +1,39 @@
+"use client"
+
 import * as React from "react"
-import { cn } from "@/lib/utils"
 import { ImageOff, Loader2, ZoomIn } from "lucide-react"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { cn } from "@/lib/utils"
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { ImageAssetsContext } from "./contexts"
 
-export interface ImageRendererProps extends React.ImgHTMLAttributes<HTMLImageElement> {
-  src?: string
+export interface ImageRendererProps
+  extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src"> {
+  src?: string | Blob
   alt?: string
   className?: string
 }
 
 export function ImageRenderer({
-  src: rawSrc,
+  src: rawSrcInput,
   alt: altRaw = "Illustration",
   className,
   ...props
 }: ImageRendererProps) {
-  const assets = React.useContext(ImageAssetsContext)
+  const { assets, resolveAssetUrl } = React.useContext(ImageAssetsContext)
+  const rawSrc = typeof rawSrcInput === "string" ? rawSrcInput : undefined
   const sizeMatch = /\|(\d{2,4})$/.exec(altRaw)
   const alt = altRaw.replace(/\|\d{2,4}$/, "")
   const widthPx = sizeMatch ? Number(sizeMatch[1]) : undefined
-  const src = rawSrc?.startsWith("asset:") ? assets[rawSrc.slice(6)] : rawSrc
+
+  const resolvedCustom = rawSrc ? resolveAssetUrl?.(rawSrc) : undefined
+  const src =
+    resolvedCustom ??
+    (rawSrc?.startsWith("asset:") ? assets[rawSrc.slice(6)] : rawSrc)
+
   const [isLoading, setIsLoading] = React.useState(true)
   const [hasError, setHasError] = React.useState(false)
   const [isZoomed, setIsZoomed] = React.useState(false)
@@ -40,7 +53,17 @@ export function ImageRenderer({
   }, [src])
 
   if (!src) {
-    return null
+    return (
+      <span
+        className={cn(
+          "my-2 inline-flex items-center gap-2 rounded-md border border-dashed border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground select-none",
+          className
+        )}
+      >
+        <ImageOff className="size-4 text-muted-foreground/80" />
+        <span>Missing embedded image: {alt}</span>
+      </span>
+    )
   }
 
   if (hasError) {
@@ -98,19 +121,18 @@ export function ImageRenderer({
         )}
       </button>
 
-      {/* Lightbox Zoom Dialog */}
       <Dialog open={isZoomed} onOpenChange={setIsZoomed}>
-        <DialogContent className="flex max-w-4xl flex-col items-center justify-center border-0 bg-transparent p-2 shadow-none focus:outline-none">
+        <DialogContent className="flex max-w-4xl flex-col items-center justify-center gap-3 border border-border bg-background/95 p-4 shadow-2xl backdrop-blur-sm sm:max-w-4xl">
           <DialogTitle className="sr-only">
             {alt ? `Full-size image view: ${alt}` : "Full-size image preview"}
           </DialogTitle>
           <img
             src={src}
             alt={alt}
-            className="max-h-[85vh] max-w-full rounded-lg border border-border bg-background/95 object-contain p-2 shadow-2xl"
+            className="max-h-[82vh] max-w-full rounded-md border border-border bg-card object-contain"
           />
           {alt && (
-            <p className="mt-2 text-center text-xs font-medium text-muted-foreground">
+            <p className="text-center text-xs font-medium text-muted-foreground">
               {alt}
             </p>
           )}

@@ -5,8 +5,11 @@ const EXT: Record<string, string> = {
   "image/webp": ".webp",
 }
 
-// Photos stay JPEG/WebP (small); everything else becomes lossless PNG after edits.
-export function outputTypeFor(file: File | null) {
+export function outputTypeFor(
+  file: File | null,
+  preference: "auto" | "image/png" | "image/jpeg" | "image/webp" = "auto"
+) {
+  if (preference !== "auto") return preference
   return file?.type === "image/jpeg" || file?.type === "image/webp"
     ? file.type
     : "image/png"
@@ -50,15 +53,23 @@ export function calculatePresetBox(
 
   if (ratioFactor >= 1) {
     h = 80
-    w = Math.min(96, Math.max(10, h / ratioFactor))
+    w = h / ratioFactor
+    if (w < 5) {
+      w = 5
+      h = Math.min(96, w * ratioFactor)
+    }
   } else {
     w = 80
-    h = Math.min(96, Math.max(10, w * ratioFactor))
+    h = w * ratioFactor
+    if (h < 5) {
+      h = 5
+      w = Math.min(96, h / ratioFactor)
+    }
   }
 
   return {
-    x: Math.max(0, Math.round((100 - w) / 2)),
-    y: Math.max(0, Math.round((100 - h) / 2)),
+    x: Math.max(0, (100 - w) / 2),
+    y: Math.max(0, (100 - h) / 2),
     w,
     h,
   }
@@ -149,7 +160,8 @@ export async function flipImageOnCanvas(
 export async function cropImageToBlob(
   src: string,
   cropBox: CropBox,
-  mime: string
+  mime: string,
+  quality = 0.92
 ): Promise<{ blob: Blob; width: number; height: number }> {
   const img = await loadImage(src)
   const isFull =
@@ -186,7 +198,7 @@ export async function cropImageToBlob(
     canvas.height
   )
 
-  const res = await canvasToResult(canvas, mime, 0.92)
+  const res = await canvasToResult(canvas, mime, quality)
   URL.revokeObjectURL(res.url)
   return { blob: res.blob, width: canvas.width, height: canvas.height }
 }

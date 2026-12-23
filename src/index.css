@@ -1,5 +1,6 @@
 @import "tailwindcss";
-@import "./typeset.css";
+@import "./styles/typeset.css";
+@import "./styles/bharath-ui.css";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
@@ -130,20 +131,6 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-.typeset-docs {
-  --typeset-font-body: var(--font-geist);
-  --typeset-font-heading: var(--font-geist);
-  --typeset-font-mono: var(--font-geist-mono);
-  --typeset-size: 15px;
-  --typeset-leading: 1.75;
-  --typeset-flow: 1.25em;
-}
-
-.typeset-docs[data-font="serif"] {
-  --typeset-font-body: var(--reading-font);
-  --typeset-size: 1.0625rem;
-}
-
 @layer base {
   * { @apply border-border outline-ring/50; }
   html, body, #root { height: 100%; }
@@ -153,29 +140,6 @@
   html {
     @apply font-sans; }
 }
-
-/* Interactive task checkboxes & KaTeX/footnotes tweaks inside typeset */
-.typeset li.task-list-item { display: flex; align-items: flex-start; gap: 0.55em; padding-inline-start: 0; }
-.typeset li.task-list-item[data-done="true"] > .task-body { color: var(--muted-foreground); text-decoration: line-through; text-decoration-color: color-mix(in oklab, var(--muted-foreground) 50%, transparent); }
-.typeset .task-body > p { display: inline; }
-.typeset .task-check { flex: none; margin-top: 0.42em; width: 1.05em; height: 1.05em; border-radius: 0.3em; border: 1.5px solid var(--input); background: var(--card); display: grid; place-items: center; cursor: pointer; transition: all .12s; color: var(--primary-foreground); }
-.typeset .task-check:hover { border-color: var(--primary); }
-.typeset .task-check[aria-checked="true"] { background: var(--primary); border-color: var(--primary); }
-.typeset .task-check svg { width: 0.75em; height: 0.75em; }
-.typeset .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.3em 0; }
-.typeset section[data-footnotes] h2 { display: none; }
-
-/* Callouts */
-.md-callout { margin-block-start: var(--typeset-flow); border: 1px solid color-mix(in oklab, var(--c) 35%, transparent); background: color-mix(in oklab, var(--c) 8%, var(--card)); border-left: 3px solid var(--c); border-radius: 0.6em; padding: 0.7em 1em; font-family: var(--font-sans); font-size: 0.94em; }
-.md-callout > .md-callout-title { display: flex; align-items: center; gap: 0.5em; font-weight: 650; color: var(--c); margin-bottom: 0.25em; }
-.md-callout > .md-callout-title svg { width: 1.05em; height: 1.05em; }
-.md-callout > * + * { margin-top: 0.5em; }
-
-/* Mermaid */
-.md-mermaid { margin-block-start: var(--typeset-flow); position: relative; border: 1px solid var(--border); border-radius: 0.7em; background: var(--card); padding: 1rem; display: flex; justify-content: center; }
-.md-mermaid svg { max-width: 100%; height: auto; }
-.md-mermaid .md-mermaid-tools { position: absolute; top: 0.4rem; right: 0.4rem; display: flex; gap: 0.15rem; opacity: 0; transition: opacity .15s; }
-.md-mermaid:hover .md-mermaid-tools { opacity: 1; }
 
 @page {
   margin: 16mm;
@@ -202,8 +166,6 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  [data-slot="code-block"] [data-slot="code-block-content"] { overflow: visible !important; white-space: pre-wrap !important; word-break: break-word !important; }
-  [data-slot="code-block"], .md-callout, .md-mermaid, img { break-inside: avoid; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }

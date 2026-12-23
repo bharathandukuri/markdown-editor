@@ -5,29 +5,42 @@ import ReactMarkdown, {
 } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
+import rehypeKatex from "rehype-katex"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize from "rehype-sanitize"
 import rehypeSlug from "rehype-slug"
-import rehypeKatex from "rehype-katex"
 import "katex/dist/katex.min.css"
 import { Check } from "lucide-react"
 import { cn } from "@/lib/utils"
-import type { UploadedImage } from "../markdown/types"
+import { HighlightedCodeBlock } from "@/components/code-block"
+import { MermaidRenderer } from "@/components/mermaid-renderer"
 import {
+  ALERT_TYPES,
+  defaultSanitizeSchema,
   hastText,
   rehypeAlerts,
   rehypeBlockLines,
-  sanitizeSchema,
 } from "./plugins"
-import { CalloutBlock } from "./renderers/callout-block"
-import { CodeBlockRenderer } from "./renderers/code-block-renderer"
+import type { MarkdownPreviewProps } from "./types"
+import { CalloutBlock, DEFAULT_CALLOUTS } from "./renderers/callout-block"
 import {
   ImageAssetsContext,
   TaskLineContext,
   TaskToggleContext,
 } from "./renderers/contexts"
 import { ImageRenderer } from "./renderers/image-renderer"
-import { MermaidBlock } from "./renderers/mermaid-block"
+
+export function toggleTaskAtLine(content: string, line: number): string {
+  const lines = content.split("\n")
+  const idx = line - 1
+  if (idx < 0 || idx >= lines.length) return content
+  lines[idx] = lines[idx].replace(
+    /^(\s*[-*+]\s+\[)([ xX])(\]\s*)/,
+    (_, pre: string, state: string, post: string) =>
+      `${pre}${state === " " ? "x" : " "}${post}`
+  )
+  return lines.join("\n")
+}
 
 function TaskInput({ type, checked }: React.ComponentProps<"input">) {
   const line = React.useContext(TaskLineContext)
@@ -54,64 +67,70 @@ const urlTransform = (url: string) =>
     ? url
     : defaultUrlTransform(url)
 
-export interface MarkdownPreviewProps {
-  content: string
-  className?: string
-  contentClassName?: string
-  /** Images embedded in the document, referenced in markdown as asset:<id> */
-  images?: UploadedImage[]
-  emptyMessage?: React.ReactNode
-  font?: "serif" | "sans"
-  /** Apply shadcn/typeset typography styles. Defaults to true */
-  typeset?: boolean
-  /** Preset and width classes applied alongside `typeset`. Defaults to "typeset-docs max-w-[37em]" */
-  typesetClassName?: string
-  /** Show line numbers in fenced code blocks. Defaults to true */
-  showCodeLineNumbers?: boolean
-  /** Wrap long lines inside fenced code blocks. Defaults to false */
-  wrapCode?: boolean
-  /** Render ```mermaid code blocks as diagrams. Defaults to true */
-  enableMermaid?: boolean
-  /** Custom react-markdown component overrides */
-  components?: Components
-  scrollRef?: React.Ref<HTMLDivElement>
-  onScroll?: React.UIEventHandler<HTMLDivElement>
-  /** Enables clicking task-list checkboxes; receives the 1-based source line */
-  onToggleTask?: (line: number) => void
-}
-
-const remarkPlugins = [remarkGfm, remarkMath]
-const rehypePlugins = [
-  rehypeRaw,
-  [rehypeSanitize, sanitizeSchema],
-  rehypeSlug,
-  rehypeAlerts,
-  rehypeBlockLines,
-  [rehypeKatex, { throwOnError: false, strict: "ignore" }],
-] as React.ComponentProps<typeof ReactMarkdown>["rehypePlugins"]
-
 export function MarkdownPreview({
   content,
-  className,
-  contentClassName,
   images,
+  resolveAssetUrl,
   emptyMessage = "Nothing to preview yet.",
   font = "sans",
   typeset = true,
   typesetClassName = "typeset-docs max-w-[37em]",
+  compact = false,
   showCodeLineNumbers = true,
   wrapCode = false,
+  enableMath = true,
+  allowRawHtml = true,
+  sanitizeSchema = defaultSanitizeSchema,
   enableMermaid = true,
+  renderMermaid,
+  renderCodeBlock,
+  callouts,
+  onToggleTask,
   components: customComponents,
   scrollRef,
   onScroll,
-  onToggleTask,
+  className,
+  proseClassName,
+  contentClassName,
 }: MarkdownPreviewProps) {
-  const assets = React.useMemo(
-    () => Object.fromEntries((images ?? []).map((i) => [i.fileId, i.url])),
-    [images]
+  const assetsContextValue = React.useMemo(
+    () => ({
+      assets: Object.fromEntries((images ?? []).map((i) => [i.fileId, i.url])),
+      resolveAssetUrl,
+    }),
+    [images, resolveAssetUrl]
   )
   const proseRef = React.useRef<HTMLDivElement>(null)
+
+  const remarkPlugins = React.useMemo(
+    () => (enableMath ? [remarkGfm, remarkMath] : [remarkGfm]),
+    [enableMath]
+  )
+
+  const allowedAlerts = React.useMemo(
+    () =>
+      callouts
+        ? Array.from(
+            new Set([...Object.keys(DEFAULT_CALLOUTS), ...Object.keys(callouts)])
+          )
+        : ALERT_TYPES,
+    [callouts]
+  )
+
+  const rehypePlugins = React.useMemo(() => {
+    const plugins: NonNullable<
+      React.ComponentProps<typeof ReactMarkdown>["rehypePlugins"]
+    > = []
+    if (allowRawHtml) plugins.push(rehypeRaw)
+    plugins.push([rehypeSanitize, sanitizeSchema])
+    plugins.push(rehypeSlug)
+    plugins.push(() => rehypeAlerts(allowedAlerts))
+    plugins.push(rehypeBlockLines)
+    if (enableMath) {
+      plugins.push([rehypeKatex, { throwOnError: false, strict: "ignore" }])
+    }
+    return plugins
+  }, [allowRawHtml, sanitizeSchema, allowedAlerts, enableMath])
 
   const mergedComponents = React.useMemo<Components>(
     () => ({
@@ -120,13 +139,27 @@ export function MarkdownPreview({
           (c) => c.type === "element" && c.tagName === "code"
         )
         if (!codeEl || codeEl.type !== "element") return <pre>{children}</pre>
-        const classes = (codeEl.properties?.className as string[] | undefined) ?? []
-        const language = classes.find((c) => c.startsWith("language-"))?.slice(9)
+        const classes =
+          (codeEl.properties?.className as string[] | undefined) ?? []
+        const language = classes
+          .find((c) => c.startsWith("language-"))
+          ?.slice(9)
         const code = hastText(codeEl).replace(/\n$/, "")
-        return enableMermaid && language === "mermaid" ? (
-          <MermaidBlock code={code} />
-        ) : (
-          <CodeBlockRenderer
+
+        if (enableMermaid && language === "mermaid") {
+          return renderMermaid ? (
+            <>{renderMermaid(code)}</>
+          ) : (
+            <MermaidRenderer code={code} />
+          )
+        }
+
+        if (renderCodeBlock) {
+          return <>{renderCodeBlock({ code, language })}</>
+        }
+
+        return (
+          <HighlightedCodeBlock
             code={code}
             language={language}
             lineNumbers={showCodeLineNumbers}
@@ -153,6 +186,7 @@ export function MarkdownPreview({
           <CalloutBlock
             type={node?.properties?.dataAlert as string | undefined}
             title={node?.properties?.dataTitle as string | undefined}
+            callouts={callouts}
           >
             {children}
           </CalloutBlock>
@@ -187,10 +221,17 @@ export function MarkdownPreview({
       img: ImageRenderer,
       ...customComponents,
     }),
-    [enableMermaid, showCodeLineNumbers, wrapCode, customComponents]
+    [
+      enableMermaid,
+      renderMermaid,
+      renderCodeBlock,
+      showCodeLineNumbers,
+      wrapCode,
+      callouts,
+      customComponents,
+    ]
   )
 
-  // In-page links (#heading, footnotes) scroll inside the preview instead of changing the URL
   const handleClick = (e: React.MouseEvent) => {
     const a = (e.target as HTMLElement).closest("a")
     const href = a?.getAttribute("href")
@@ -203,15 +244,26 @@ export function MarkdownPreview({
   }
 
   return (
-    <ImageAssetsContext.Provider value={assets}>
+    <ImageAssetsContext.Provider value={assetsContextValue}>
       <TaskToggleContext.Provider value={onToggleTask}>
         <div
           ref={scrollRef}
           onScroll={onScroll}
+          data-slot="markdown-preview"
           className={cn("relative h-full overflow-y-auto", className)}
         >
           {content.trim() ? (
-            <div ref={proseRef} onClick={handleClick} className="px-8 pt-10 pb-40 print:p-0">
+            <div
+              ref={proseRef}
+              onClick={handleClick}
+              className={cn(
+                compact
+                  ? "px-4 py-4 sm:px-5 sm:py-5"
+                  : "px-5 py-6 sm:px-7 sm:py-7",
+                "print:p-0",
+                proseClassName
+              )}
+            >
               <div
                 data-font={font}
                 className={cn(
@@ -224,7 +276,9 @@ export function MarkdownPreview({
                 <ReactMarkdown
                   remarkPlugins={remarkPlugins}
                   rehypePlugins={rehypePlugins}
-                  remarkRehypeOptions={{ allowDangerousHtml: true }}
+                  remarkRehypeOptions={
+                    allowRawHtml ? { allowDangerousHtml: true } : undefined
+                  }
                   components={mergedComponents}
                   urlTransform={urlTransform}
                 >
@@ -233,7 +287,7 @@ export function MarkdownPreview({
               </div>
             </div>
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+            <div className="flex h-full min-h-32 items-center justify-center p-6 text-center text-sm text-muted-foreground">
               {emptyMessage}
             </div>
           )}

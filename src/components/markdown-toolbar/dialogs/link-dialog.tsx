@@ -1,54 +1,56 @@
+"use client"
+
 import * as React from "react"
+import { Link as LinkIcon } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Link as LinkIcon } from "lucide-react"
-import { toast } from "sonner"
 
 export interface LinkDialogProps {
-  isOpen: boolean
-  onClose: () => void
+  open?: boolean
+  isOpen?: boolean
+  onOpenChange?: (open: boolean) => void
+  onClose?: () => void
   onSubmit: (linkMarkdown: string) => void
   initialText?: string
-}
-
-interface LinkDialogFormProps {
-  onClose: () => void
-  onSubmit: (linkMarkdown: string) => void
-  initialText: string
 }
 
 function LinkDialogForm({
   onClose,
   onSubmit,
   initialText,
-}: LinkDialogFormProps) {
+}: {
+  onClose: () => void
+  onSubmit: (linkMarkdown: string) => void
+  initialText: string
+}) {
   const [url, setUrl] = React.useState("")
   const [text, setText] = React.useState(initialText)
   const [title, setTitle] = React.useState("")
+  const [error, setError] = React.useState<string | null>(null)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     const cleanUrl = url.trim()
     if (!cleanUrl) {
-      toast.error("URL Required", {
-        description: "Please enter a valid URL.",
-      })
+      setError("Please enter a valid URL.")
       return
     }
 
-    const displayText = text.trim() || cleanUrl
-    const titlePart = title.trim() ? ` "${title.trim()}"` : ""
-    const linkMarkdown = `[${displayText}](${cleanUrl}${titlePart})`
-
-    onSubmit(linkMarkdown)
+    const displayText = (text.trim() || cleanUrl)
+      .replace(/[\r\n]+/g, " ")
+      .replace(/([[\]])/g, "\\$1")
+    const titlePart = title.trim()
+      ? ` "${title.trim().replace(/"/g, '\\"')}"`
+      : ""
+    onSubmit(`[${displayText}](${cleanUrl}${titlePart})`)
     onClose()
   }
 
@@ -71,10 +73,18 @@ function LinkDialogForm({
             type="text"
             placeholder="https://example.com"
             value={url}
-            onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => {
+              setUrl(e.target.value)
+              if (error) setError(null)
+            }}
             autoFocus
             className="text-xs"
           />
+          {error && (
+            <p className="text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          )}
         </div>
 
         <div className="space-y-1.5">
@@ -125,16 +135,30 @@ function LinkDialogForm({
 }
 
 export function LinkDialog({
+  open,
   isOpen,
+  onOpenChange,
   onClose,
   onSubmit,
   initialText = "",
 }: LinkDialogProps) {
+  const resolvedOpen = open ?? isOpen ?? false
+  const close = () => {
+    onOpenChange?.(false)
+    onClose?.()
+  }
+
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      {isOpen && (
+    <Dialog
+      open={resolvedOpen}
+      onOpenChange={(next) => {
+        onOpenChange?.(next)
+        if (!next) onClose?.()
+      }}
+    >
+      {resolvedOpen && (
         <LinkDialogForm
-          onClose={onClose}
+          onClose={close}
           onSubmit={onSubmit}
           initialText={initialText}
         />

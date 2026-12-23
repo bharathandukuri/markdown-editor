@@ -19,10 +19,10 @@ Its core **Image Editor** and **Markdown Editor** blocks are also published as r
 
 ## Reusable Registry Components
 
-The editor and image cropper are installed cleanly from the `@bharath-ui` shadcn registry configured in [`components.json`](./components.json):
+The editor toolbar, preview, image cropper, code blocks, and Mermaid renderer are installed cleanly from the `@bharath-ui` shadcn registry configured in [`components.json`](./components.json):
 
 ```bash
-npx shadcn@latest add @bharath-ui/markdown-editor
+npx shadcn@latest add @bharath-ui/markdown-toolbar @bharath-ui/markdown-preview @bharath-ui/image-editor @bharath-ui/code-block @bharath-ui/mermaid-renderer
 ```
 
 Browse interactive documentation, live previews, and API references at **[bharath-ui.vercel.app](https://bharath-ui.vercel.app)**.

@@ -22,9 +22,9 @@ import {
   MarkdownEditor,
   type MarkdownEditorValue,
   type MarkdownViewMode,
-  type UploadedImage,
-} from "@/components/markdown"
+} from "@/components/markdown-editor"
 import { MarkdownPreview } from "@/components/markdown-preview"
+import type { UploadedImage } from "@/components/markdown-toolbar"
 import { SettingsDialog } from "@/components/settings-dialog"
 import { useSettings } from "@/components/settings"
 import { Sidebar } from "@/components/sidebar"
@@ -464,7 +464,7 @@ export function App() {
     while (performance.now() < deadline) {
       await new Promise((r) => requestAnimationFrame(r))
       const pendingDiagrams = printRootRef.current?.querySelectorAll(
-        '[data-mermaid] [role="status"]'
+        '[data-slot="mermaid-renderer"] [role="status"]'
       )
       if (!pendingDiagrams || pendingDiagrams.length === 0) break
       await new Promise((r) => setTimeout(r, 80))
@@ -685,6 +685,7 @@ export function App() {
         scrollRef={previewRef}
         onScroll={syncEditorToPreview}
         onToggleTask={toggleTask}
+        proseClassName="px-8 pt-10 pb-40"
         emptyMessage="Your preview will appear here."
       />
     </div>

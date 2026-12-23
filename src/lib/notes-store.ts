@@ -1,4 +1,4 @@
-import type { UploadedImage } from "@/components/markdown/types"
+import type { UploadedImage } from "@/components/markdown-toolbar"
 
 /** Notes library in IndexedDB. Images live in their own store so listing notes stays light. */
 export interface NoteRecord {

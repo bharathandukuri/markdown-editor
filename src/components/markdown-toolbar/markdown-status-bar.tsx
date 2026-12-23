@@ -1,5 +1,5 @@
-import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
+import { Badge } from "@/components/ui/badge"
 import type { MarkdownEditorStats } from "./types"
 
 export interface MarkdownStatusBarProps {

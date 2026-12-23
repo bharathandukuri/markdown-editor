@@ -15,7 +15,7 @@ import {
   Sun,
   type LucideIcon,
 } from "lucide-react"
-import type { MarkdownViewMode } from "@/components/markdown/types"
+import type { MarkdownViewMode } from "@/components/markdown-editor"
 import type { Theme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {

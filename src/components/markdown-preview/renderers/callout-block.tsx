@@ -7,13 +7,10 @@ import {
   MessageSquareWarning,
   OctagonAlert,
   TriangleAlert,
-  type LucideIcon,
 } from "lucide-react"
+import type { CalloutMeta } from "../types"
 
-const CALLOUTS: Record<
-  string,
-  { label: string; color: string; icon: LucideIcon }
-> = {
+export const DEFAULT_CALLOUTS: Record<string, CalloutMeta> = {
   note: { label: "Note", color: "#2f81f7", icon: Info },
   info: { label: "Info", color: "#0ea5e9", icon: Info },
   tip: { label: "Tip", color: "#1a9f62", icon: Lightbulb },
@@ -32,22 +29,27 @@ const CALLOUTS: Record<
 export function CalloutBlock({
   type,
   title,
+  callouts,
   children,
 }: {
   type?: string
   title?: string
+  callouts?: Record<string, CalloutMeta>
   children: React.ReactNode
 }) {
-  const meta = type ? CALLOUTS[type] : undefined
+  const palette = callouts
+    ? { ...DEFAULT_CALLOUTS, ...callouts }
+    : DEFAULT_CALLOUTS
+  const meta = type ? palette[type] : undefined
   if (!meta) return <blockquote>{children}</blockquote>
   const Icon = meta.icon
   return (
     <blockquote
-      className="md-callout"
+      data-slot="markdown-callout"
       data-alert={type}
-      style={{ "--c": meta.color } as React.CSSProperties}
+      style={{ "--callout-color": meta.color } as React.CSSProperties}
     >
-      <div className="md-callout-title" data-not-typeset>
+      <div data-slot="markdown-callout-title" data-not-typeset>
         <Icon /> {title || meta.label}
       </div>
       {children}

@@ -9,19 +9,18 @@ import {
   RotateCw,
   Upload,
 } from "lucide-react"
+import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
-import { toast } from "sonner"
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
 import {
   blobToDataUrl,
   calculatePresetBox,
@@ -49,25 +48,49 @@ const PRESET_LABEL: Record<AspectPreset, string> = {
   custom: "Custom",
 }
 
-export function ImageEditor({
+const fileKeyMap = new WeakMap<File, number>()
+let nextFileId = 1
+
+function getFileKey(file: File | null | undefined): string {
+  if (!file) return ""
+  let id = fileKeyMap.get(file)
+  if (!id) {
+    id = nextFileId++
+    fileKeyMap.set(file, id)
+  }
+  return `file:${id}`
+}
+
+export function ImageEditor(props: ImageEditorProps) {
+  const sourceKey = `${getFileKey(props.initialFile)}|${props.initialSrc ?? ""}`
+  return <ImageEditorContent key={sourceKey} {...props} />
+}
+
+function ImageEditorContent({
   initialFile,
   initialSrc = null,
   initialAlt = "",
   aspectPresets = DEFAULT_PRESETS,
   defaultAspect = "free",
   defaultCustomRatio = { width: 3, height: 2 },
+  outputMime = "auto",
+  outputQuality = 0.92,
   maxFileSizeBytes = 10 * 1024 * 1024,
   allowAltText = true,
   allowTransform = true,
   allowPaste = true,
+  allowDrop = true,
   showHeader = false,
+  showDimensions = true,
   submitLabel = "Apply & Insert Image",
   cancelLabel = "Cancel",
   isSubmitting: externalSubmitting = false,
   onApply,
   onCancel,
   onError,
+  onStatus,
   onImageChange,
+  renderToolbarExtra,
   className,
   stageClassName,
 }: ImageEditorProps) {
@@ -88,14 +111,18 @@ export function ImageEditor({
   const [imgHeight, setImgHeight] = React.useState(0)
   const [isModified, setIsModified] = React.useState(false)
   const [isBusy, setIsBusy] = React.useState(false)
+  const [isDragOver, setIsDragOver] = React.useState(false)
+  const [inlineError, setInlineError] = React.useState<string | null>(null)
 
-  const [altText, setAltText] = React.useState(() => {
-    if (initialAlt) return initialAlt
-    if (initialFile && initialFile.type.startsWith("image/")) {
-      return initialFile.name.replace(/\.[^/.]+$/, "")
-    }
-    return ""
-  })
+  const initialFileAlt =
+    initialFile && initialFile.type.startsWith("image/")
+      ? initialFile.name.replace(/\.[^/.]+$/, "")
+      : ""
+
+  const [altText, setAltText] = React.useState(
+    () => initialAlt || initialFileAlt
+  )
+  const lastAutoAltRef = React.useRef(initialAlt ? "" : initialFileAlt)
 
   const [cropBox, setCropBox] = React.useState<CropBox>({
     x: 0,
@@ -107,17 +134,20 @@ export function ImageEditor({
     React.useState<AspectPreset>(defaultAspect)
   const [customRatio, setCustomRatio] =
     React.useState<CustomAspectRatio>(defaultCustomRatio)
+  const [customWidthDraft, setCustomWidthDraft] = React.useState(() =>
+    String(defaultCustomRatio.width)
+  )
+  const [customHeightDraft, setCustomHeightDraft] = React.useState(() =>
+    String(defaultCustomRatio.height)
+  )
 
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const createdBlobUrlsRef = React.useRef<Set<string>>(new Set())
 
   const reportError = React.useCallback(
-    (title: string, message: string) => {
-      if (onError) {
-        onError(new Error(message))
-      } else {
-        toast.error(title, { description: message })
-      }
+    (message: string) => {
+      setInlineError(message)
+      onError?.(new Error(message))
     },
     [onError]
   )
@@ -127,30 +157,38 @@ export function ImageEditor({
       onImageChange?.(null)
       return
     }
+    let cancelled = false
     const img = new Image()
     if (imageSrc.startsWith("http://") || imageSrc.startsWith("https://")) {
       img.crossOrigin = "anonymous"
     }
     img.onload = () => {
+      if (cancelled) return
+      setInlineError(null)
       setImgWidth(img.naturalWidth)
       setImgHeight(img.naturalHeight)
       onImageChange?.({ width: img.naturalWidth, height: img.naturalHeight })
       if (originalWidth === 0) {
         setOriginalWidth(img.naturalWidth)
         setOriginalHeight(img.naturalHeight)
-        if (defaultAspect !== "free") {
-          setCropBox(
-            calculatePresetBox(
-              defaultAspect,
-              img.naturalWidth,
-              img.naturalHeight,
-              customRatio
-            )
+        setCropBox(
+          calculatePresetBox(
+            cropAspectPreset,
+            img.naturalWidth,
+            img.naturalHeight,
+            customRatio
           )
-        }
+        )
       }
     }
+    img.onerror = () => {
+      if (cancelled) return
+      reportError("Could not load the selected image.")
+    }
     img.src = imageSrc
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imageSrc, originalWidth])
 
@@ -163,21 +201,20 @@ export function ImageEditor({
       urls.forEach((u) => {
         if (u.startsWith("blob:")) URL.revokeObjectURL(u)
       })
+      urls.clear()
     }
   }, [originalSrc])
 
   const handleFileSelect = React.useCallback(
-    (file: File) => {
+    (file: File, source: "pick" | "paste" | "drop" = "pick") => {
       if (!file.type.startsWith("image/")) {
         reportError(
-          "Invalid File Type",
-          "Please select an image file (PNG, JPEG, WebP, GIF, SVG)."
+          "Please select an image file (PNG, JPEG, WebP, GIF, or SVG)."
         )
         return
       }
       if (file.size > maxFileSizeBytes) {
         reportError(
-          "File Too Large",
           `Image size must be less than ${Math.round(maxFileSizeBytes / (1024 * 1024))}MB.`
         )
         return
@@ -185,36 +222,48 @@ export function ImageEditor({
       if (originalSrc && originalSrc.startsWith("blob:")) {
         URL.revokeObjectURL(originalSrc)
       }
+      createdBlobUrlsRef.current.forEach((u) => {
+        if (u.startsWith("blob:")) URL.revokeObjectURL(u)
+      })
+      createdBlobUrlsRef.current.clear()
 
       const url = URL.createObjectURL(file)
+      setInlineError(null)
       setSelectedFile(file)
+      setOriginalWidth(0)
+      setOriginalHeight(0)
       setOriginalSrc(url)
       setImageSrc(url)
       setIsModified(false)
       setCropAspectPreset(defaultAspect)
+      setCustomRatio(defaultCustomRatio)
+      setCustomWidthDraft(String(defaultCustomRatio.width))
+      setCustomHeightDraft(String(defaultCustomRatio.height))
 
-      const img = new Image()
-      img.onload = () => {
-        setImgWidth(img.naturalWidth)
-        setImgHeight(img.naturalHeight)
-        setOriginalWidth(img.naturalWidth)
-        setOriginalHeight(img.naturalHeight)
-        setCropBox(
-          calculatePresetBox(
-            defaultAspect,
-            img.naturalWidth,
-            img.naturalHeight,
-            customRatio
-          )
-        )
+      const derivedAlt = file.name.replace(/\.[^/.]+$/, "")
+      if (!altText || altText === lastAutoAltRef.current) {
+        setAltText(derivedAlt)
+        lastAutoAltRef.current = derivedAlt
       }
-      img.src = url
 
-      if (!altText) {
-        setAltText(file.name.replace(/\.[^/.]+$/, ""))
-      }
+      onStatus?.({
+        type: source === "paste" ? "pasted" : "loaded",
+        message:
+          source === "paste"
+            ? "Loaded image from clipboard."
+            : `Loaded ${file.name}.`,
+        file,
+      })
     },
-    [altText, customRatio, defaultAspect, maxFileSizeBytes, originalSrc, reportError]
+    [
+      altText,
+      defaultAspect,
+      defaultCustomRatio,
+      maxFileSizeBytes,
+      onStatus,
+      originalSrc,
+      reportError,
+    ]
   )
 
   React.useEffect(() => {
@@ -236,10 +285,7 @@ export function ImageEditor({
           const file = items[i].getAsFile()
           if (file) {
             e.preventDefault()
-            handleFileSelect(file)
-            toast.success("Image Pasted", {
-              description: "Loaded image from clipboard.",
-            })
+            handleFileSelect(file, "paste")
             return
           }
         }
@@ -250,10 +296,26 @@ export function ImageEditor({
     return () => window.removeEventListener("paste", handlePaste)
   }, [allowPaste, handleFileSelect])
 
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!allowDrop) return
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault()
+      setIsDragOver(true)
+    }
+  }
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsDragOver(false)
+    }
+  }
+
   const handleDrop = (e: React.DragEvent) => {
+    if (!allowDrop) return
     e.preventDefault()
+    setIsDragOver(false)
     if (e.dataTransfer.files?.[0]) {
-      handleFileSelect(e.dataTransfer.files[0])
+      handleFileSelect(e.dataTransfer.files[0], "drop")
     }
   }
 
@@ -285,7 +347,7 @@ export function ImageEditor({
         )
       }
     } catch {
-      reportError("Rotate Failed", "Could not rotate the image.")
+      reportError("Could not rotate the image.")
     }
   }
 
@@ -309,7 +371,6 @@ export function ImageEditor({
       )
     } catch {
       reportError(
-        "Flip Failed",
         `Could not flip the image ${horizontal ? "horizontally" : "vertically"}.`
       )
     }
@@ -320,9 +381,20 @@ export function ImageEditor({
     setImageSrc(originalSrc)
     setImgWidth(originalWidth)
     setImgHeight(originalHeight)
-    setCropBox({ x: 0, y: 0, w: 100, h: 100 })
-    setCropAspectPreset("free")
+    setCropAspectPreset(defaultAspect)
+    setCustomRatio(defaultCustomRatio)
+    setCustomWidthDraft(String(defaultCustomRatio.width))
+    setCustomHeightDraft(String(defaultCustomRatio.height))
+    setCropBox(
+      calculatePresetBox(
+        defaultAspect,
+        originalWidth,
+        originalHeight,
+        defaultCustomRatio
+      )
+    )
     setIsModified(false)
+    onStatus?.({ type: "reset", message: "Reset image edits." })
   }
 
   const handleSetCropPreset = (preset: AspectPreset) => {
@@ -334,16 +406,28 @@ export function ImageEditor({
     axis: "width" | "height",
     rawValue: string
   ) => {
+    if (axis === "width") setCustomWidthDraft(rawValue)
+    else setCustomHeightDraft(rawValue)
+
     const parsed = Number(rawValue)
+    if (!Number.isFinite(parsed) || parsed <= 0) return
+
     const nextRatio: CustomAspectRatio = {
       ...customRatio,
-      [axis]: Number.isFinite(parsed) && parsed > 0 ? parsed : 1,
+      [axis]: parsed,
     }
     setCustomRatio(nextRatio)
     if (cropAspectPreset === "custom") {
-      setCropBox(
-        calculatePresetBox("custom", imgWidth, imgHeight, nextRatio)
-      )
+      setCropBox(calculatePresetBox("custom", imgWidth, imgHeight, nextRatio))
+    }
+  }
+
+  const handleCustomRatioBlur = (axis: "width" | "height") => {
+    const raw = axis === "width" ? customWidthDraft : customHeightDraft
+    const parsed = Number(raw)
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      if (axis === "width") setCustomWidthDraft(String(customRatio.width))
+      else setCustomHeightDraft(String(customRatio.height))
     }
   }
 
@@ -361,10 +445,11 @@ export function ImageEditor({
 
   const handleSubmit = async () => {
     if (!imageSrc) {
-      reportError("No Image", "Please select an image file first.")
+      reportError("Please select an image file first.")
       return
     }
     setIsBusy(true)
+    setInlineError(null)
     try {
       let file: File
       let outWidth = imgWidth
@@ -374,11 +459,16 @@ export function ImageEditor({
       if (selectedFile && !modified) {
         file = selectedFile
       } else {
-        const mime = outputTypeFor(selectedFile)
+        const mime = outputTypeFor(selectedFile, outputMime)
         const base = selectedFile
           ? selectedFile.name.replace(/\.[^/.]+$/, "")
           : "edited-image"
-        const cropped = await cropImageToBlob(imageSrc, cropBox, mime)
+        const cropped = await cropImageToBlob(
+          imageSrc,
+          cropBox,
+          mime,
+          outputQuality
+        )
         outWidth = cropped.width
         outHeight = cropped.height
         file = new File([cropped.blob], base + extensionForMime(mime), {
@@ -397,7 +487,7 @@ export function ImageEditor({
       })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to apply image."
-      reportError("Could Not Process Image", msg)
+      reportError(msg)
     } finally {
       setIsBusy(false)
     }
@@ -422,15 +512,22 @@ export function ImageEditor({
 
         <div
           onDrop={handleDrop}
-          onDragOver={(e) => e.preventDefault()}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
           onClick={() => fileInputRef.current?.click()}
-          className="flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border/80 bg-muted/20 px-6 py-10 text-center transition-colors hover:border-primary/50 hover:bg-muted/40"
+          className={cn(
+            "flex w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+            isDragOver
+              ? "border-primary bg-primary/5"
+              : "border-border/80 bg-muted/20 hover:border-primary/50 hover:bg-muted/40"
+          )}
         >
           <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
             <Upload className="size-6" />
           </div>
           <p className="text-sm font-semibold text-foreground">
-            Click to browse, drag &amp; drop, or paste an image (Ctrl+V)
+            Click to browse{allowDrop ? ", drag & drop" : ""}
+            {allowPaste ? ", or paste an image (Ctrl+V)" : ""}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
             PNG, JPG, WebP, GIF, SVG up to{" "}
@@ -446,6 +543,12 @@ export function ImageEditor({
             }}
           />
         </div>
+
+        {inlineError && (
+          <p className="text-xs text-destructive" role="alert">
+            {inlineError}
+          </p>
+        )}
 
         {onCancel && (
           <div className="flex justify-end pt-1">
@@ -468,11 +571,23 @@ export function ImageEditor({
     <TooltipProvider>
       <div
         data-slot="image-editor"
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
         className={cn(
-          "flex min-h-0 flex-1 flex-col overflow-hidden",
+          "relative flex min-h-0 flex-1 flex-col overflow-hidden",
           className
         )}
       >
+        {isDragOver && (
+          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-primary bg-background/80 backdrop-blur-xs">
+            <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground shadow-sm">
+              <Upload className="size-4 text-primary" />
+              Drop image to replace
+            </div>
+          </div>
+        )}
+
         {showHeader && (
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-border bg-card px-4">
             <div className="flex items-center gap-2">
@@ -482,7 +597,7 @@ export function ImageEditor({
               <span className="text-xs font-semibold text-foreground">
                 Crop &amp; Edit Image
               </span>
-              {imgWidth > 0 && (
+              {showDimensions && imgWidth > 0 && (
                 <Badge
                   variant="outline"
                   className="font-mono text-[10px] font-normal text-muted-foreground"
@@ -494,7 +609,6 @@ export function ImageEditor({
           </div>
         )}
 
-        {/* Toolbar: Aspect Presets (including Custom Ratio) + Transform */}
         <div
           data-slot="image-editor-toolbar"
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-muted/40 px-3 py-1.5 text-xs select-none"
@@ -523,25 +637,27 @@ export function ImageEditor({
               <div className="ml-1 flex items-center gap-1 rounded-md border border-border/70 bg-background px-1.5 py-0.5">
                 <Input
                   type="number"
-                  min={1}
+                  min={0.1}
                   step="any"
                   aria-label="Custom ratio width"
-                  value={customRatio.width}
+                  value={customWidthDraft}
                   onChange={(e) =>
                     handleCustomRatioChange("width", e.target.value)
                   }
+                  onBlur={() => handleCustomRatioBlur("width")}
                   className="h-5 w-12 border-0 bg-transparent px-1 py-0 text-center font-mono text-[11px] focus-visible:ring-0"
                 />
                 <span className="text-[11px] text-muted-foreground">:</span>
                 <Input
                   type="number"
-                  min={1}
+                  min={0.1}
                   step="any"
                   aria-label="Custom ratio height"
-                  value={customRatio.height}
+                  value={customHeightDraft}
                   onChange={(e) =>
                     handleCustomRatioChange("height", e.target.value)
                   }
+                  onBlur={() => handleCustomRatioBlur("height")}
                   className="h-5 w-12 border-0 bg-transparent px-1 py-0 text-center font-mono text-[11px] focus-visible:ring-0"
                 />
               </div>
@@ -560,78 +676,81 @@ export function ImageEditor({
             )}
           </div>
 
-          {allowTransform && (
-            <div className="flex items-center gap-1.5">
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleRotate}
-                      className="h-7 gap-1 px-2 text-xs"
-                    >
-                      <RotateCw className="size-3.5" />
-                      <span className="hidden sm:inline">Rotate</span>
-                    </Button>
-                  }
-                />
-                <TooltipContent side="bottom">
-                  Rotate 90&deg; Clockwise
-                </TooltipContent>
-              </Tooltip>
+          <div className="flex items-center gap-1.5">
+            {allowTransform && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleRotate}
+                        className="h-7 gap-1 px-2 text-xs"
+                      >
+                        <RotateCw className="size-3.5" />
+                        <span className="hidden sm:inline">Rotate</span>
+                      </Button>
+                    }
+                  />
+                  <TooltipContent side="bottom">
+                    Rotate 90&deg; Clockwise
+                  </TooltipContent>
+                </Tooltip>
 
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleFlip(true)}
-                      className="h-7 gap-1 px-2 text-xs"
-                    >
-                      <FlipHorizontal className="size-3.5" />
-                      <span className="hidden sm:inline">Flip H</span>
-                    </Button>
-                  }
-                />
-                <TooltipContent side="bottom">Flip Horizontally</TooltipContent>
-              </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleFlip(true)}
+                        className="h-7 gap-1 px-2 text-xs"
+                      >
+                        <FlipHorizontal className="size-3.5" />
+                        <span className="hidden sm:inline">Flip H</span>
+                      </Button>
+                    }
+                  />
+                  <TooltipContent side="bottom">Flip Horizontally</TooltipContent>
+                </Tooltip>
 
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleFlip(false)}
-                      className="h-7 gap-1 px-2 text-xs"
-                    >
-                      <FlipVertical className="size-3.5" />
-                      <span className="hidden sm:inline">Flip V</span>
-                    </Button>
-                  }
-                />
-                <TooltipContent side="bottom">Flip Vertically</TooltipContent>
-              </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleFlip(false)}
+                        className="h-7 gap-1 px-2 text-xs"
+                      >
+                        <FlipVertical className="size-3.5" />
+                        <span className="hidden sm:inline">Flip V</span>
+                      </Button>
+                    }
+                  />
+                  <TooltipContent side="bottom">Flip Vertically</TooltipContent>
+                </Tooltip>
 
-              {isModified && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleResetAll}
-                  className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  <RefreshCw className="size-3" />
-                  <span>Reset</span>
-                </Button>
-              )}
-            </div>
-          )}
+                {isModified && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetAll}
+                    className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    <RefreshCw className="size-3" />
+                    <span>Reset</span>
+                  </Button>
+                )}
+              </>
+            )}
+            {renderToolbarExtra}
+          </div>
         </div>
 
         <ImageCropCanvas
@@ -645,6 +764,15 @@ export function ImageEditor({
           className={stageClassName}
         />
 
+        {inlineError && (
+          <div
+            role="alert"
+            className="border-t border-destructive/30 bg-destructive/10 px-4 py-1.5 text-xs text-destructive"
+          >
+            {inlineError}
+          </div>
+        )}
+
         {allowAltText && (
           <div className="flex shrink-0 items-center gap-2 border-t border-border bg-card px-4 py-2">
             <Label
@@ -656,7 +784,7 @@ export function ImageEditor({
             <Input
               id="image-editor-alt"
               type="text"
-              placeholder="Image description (inserted as ![alt](url))"
+              placeholder="Image description (e.g. Architecture diagram)"
               value={altText}
               onChange={(e) => setAltText(e.target.value)}
               className="h-8 flex-1 text-xs"
@@ -668,7 +796,7 @@ export function ImageEditor({
           data-slot="image-editor-footer"
           className="flex h-11 shrink-0 items-center justify-between border-t border-border bg-muted/20 px-4 sm:px-5"
         >
-          <div>
+          <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="ghost"
@@ -679,6 +807,11 @@ export function ImageEditor({
               <Upload className="size-3" />
               <span>Change Image</span>
             </Button>
+            {!showHeader && showDimensions && imgWidth > 0 && (
+              <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
+                {imgWidth} &times; {imgHeight}px
+              </span>
+            )}
             <input
               ref={fileInputRef}
               type="file"

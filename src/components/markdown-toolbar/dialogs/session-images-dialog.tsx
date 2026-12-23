@@ -1,53 +1,64 @@
 import * as React from "react"
 import {
+  AlertCircle,
+  CheckCircle,
+  ExternalLink,
+  Images,
+  Plus,
+  Trash2,
+} from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Spinner } from "@/components/ui/spinner"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Spinner } from "@/components/ui/spinner"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import {
-  Images,
-  Trash2,
-  Plus,
-  ExternalLink,
-  CheckCircle,
-  AlertCircle,
-} from "lucide-react"
-import { toast } from "sonner"
-import { assetUrl, openImageInNewTab, syncImageReferences } from "../utils/image-tracker"
 import type { UploadedImage } from "../types"
+import {
+  assetUrl,
+  openImageInNewTab,
+  syncImageReferences,
+} from "../utils/image-tracker"
 
 export interface SessionImagesDialogProps {
-  isOpen: boolean
-  onClose: () => void
+  open?: boolean
+  isOpen?: boolean
+  onOpenChange?: (open: boolean) => void
+  onClose?: () => void
   content: string
   images: UploadedImage[]
   onInsertImage: (imageMarkdown: string) => void
   onDeleteImage: (fileId: string) => void
   onPurgeUnused?: () => Promise<void>
+  onError?: (error: Error) => void
 }
 
 export function SessionImagesDialog({
+  open,
   isOpen,
+  onOpenChange,
   onClose,
   content,
   images,
   onInsertImage,
   onDeleteImage,
   onPurgeUnused,
+  onError,
 }: SessionImagesDialogProps) {
   const [deletingId, setDeletingId] = React.useState<string | null>(null)
   const [isPurging, setIsPurging] = React.useState(false)
+
+  const resolvedOpen = open ?? isOpen ?? false
 
   const { referencedImages, unusedImages } = React.useMemo(
     () => syncImageReferences(content, images),
@@ -63,13 +74,10 @@ export function SessionImagesDialog({
     setDeletingId(image.fileId)
     try {
       onDeleteImage(image.fileId)
-      toast.success("Image Removed", {
-        description: `${image.originalFileName} was removed from the document.`,
-      })
     } catch (err: unknown) {
-      console.error("Failed to remove image:", err)
-      const message = err instanceof Error ? err.message : "Failed to remove image."
-      toast.error("Remove Failed", { description: message })
+      onError?.(
+        err instanceof Error ? err : new Error("Failed to remove image.")
+      )
     } finally {
       setDeletingId(null)
     }
@@ -83,28 +91,31 @@ export function SessionImagesDialog({
         await onPurgeUnused()
       } else {
         for (const img of unusedImages) {
-          try {
-            onDeleteImage(img.fileId)
-          } catch (e) {
-            console.error(e)
-          }
+          onDeleteImage(img.fileId)
         }
       }
-      toast.success("Unused Images Removed", {
-        description: `Removed ${unusedImages.length} unused image(s).`,
-      })
     } catch (err: unknown) {
-      console.error("Failed to purge unused images:", err)
-      toast.error("Cleanup Incomplete", {
-        description: "Some images could not be removed.",
-      })
+      onError?.(
+        err instanceof Error ? err : new Error("Some images could not be removed.")
+      )
     } finally {
       setIsPurging(false)
     }
   }
 
+  const close = () => {
+    onOpenChange?.(false)
+    onClose?.()
+  }
+
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open={resolvedOpen}
+      onOpenChange={(next) => {
+        onOpenChange?.(next)
+        if (!next) onClose?.()
+      }}
+    >
       <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-2xl">
         <DialogHeader>
           <div className="flex items-center justify-between pr-6">
@@ -132,10 +143,10 @@ export function SessionImagesDialog({
             <div className="py-12 text-center text-muted-foreground">
               <Images className="mx-auto mb-2 size-10 opacity-30" />
               <p className="text-xs font-medium">
-                No images uploaded in this session yet.
+                No images tracked in this session yet.
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Upload or drop images into the editor to track them here.
+                Add images to track active vs unused asset references.
               </p>
             </div>
           ) : (
@@ -152,11 +163,12 @@ export function SessionImagesDialog({
                     <div className="flex items-center gap-3">
                       <Tooltip>
                         <TooltipTrigger
-                          render={(triggerProps) => (
-                            <div
-                              {...triggerProps}
-                              className="relative flex size-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-border bg-muted/40"
+                          render={
+                            <button
+                              type="button"
                               onClick={() => openImageInNewTab(image.url)}
+                              aria-label={`Open ${image.originalFileName} in new tab`}
+                              className="relative flex size-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-border bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                               <img
                                 src={image.url}
@@ -167,13 +179,14 @@ export function SessionImagesDialog({
                                     "none"
                                 }}
                               />
-                            </div>
-                          )}
+                            </button>
+                          }
                         />
                         <TooltipContent side="top" className="text-xs">
                           <span>{image.originalFileName} (Click to open)</span>
                         </TooltipContent>
                       </Tooltip>
+
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <p
                           className="truncate text-xs font-semibold text-foreground"
@@ -212,11 +225,10 @@ export function SessionImagesDialog({
                         variant="ghost"
                         size="sm"
                         onClick={() => {
-                          const markdown = `![${image.originalFileName.replace(/\.[^/.]+$/, "")}](${assetUrl(image.fileId)})`
-                          onInsertImage(markdown)
-                          toast.success("Image Inserted", {
-                            description: `Inserted ${image.originalFileName} into editor.`,
-                          })
+                          const alt = image.originalFileName
+                            .replace(/\.[^/.]+$/, "")
+                            .replace(/([[\]])/g, "\\$1")
+                          onInsertImage(`![${alt}](${assetUrl(image.fileId)})`)
                         }}
                         className="h-7 gap-1 px-2 text-xs text-primary hover:text-primary"
                       >
@@ -263,7 +275,7 @@ export function SessionImagesDialog({
             type="button"
             variant="outline"
             size="sm"
-            onClick={onClose}
+            onClick={close}
             className="text-xs"
           >
             Close

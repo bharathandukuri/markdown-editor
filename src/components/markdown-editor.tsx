@@ -1,40 +1,119 @@
 import * as React from "react"
-import { useId, useRef, useState, useCallback, useMemo, useEffect } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { redoDepth, undoDepth } from "@codemirror/commands"
 import type { EditorView, KeyBinding } from "@codemirror/view"
 import { UploadCloud } from "lucide-react"
-import {
-  ImageEditorDialog,
-  type ImageEditorResult,
-} from "@/components/image-editor"
-import { Label } from "@/components/ui/label"
-import { Spinner } from "@/components/ui/spinner"
 import { toast } from "sonner"
-import { TooltipProvider } from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
 import {
   CodeMirrorEditor,
+  type CodeMirrorEditorOptions,
   type CodeMirrorEditorRef,
-} from "../codemirror-editor"
-import { LinkDialog } from "./dialogs/link-dialog"
-import { SessionImagesDialog } from "./dialogs/session-images-dialog"
-import { TOOLBAR_ACTIONS, type ToolbarActionDef } from "./markdown-config"
-import { MarkdownStatusBar } from "./markdown-status-bar"
-import { MarkdownToolbar } from "./markdown-toolbar"
-import type {
-  MarkdownEditorProps,
-  MarkdownEditorStats,
-  MarkdownEditorValue,
-  UploadedImage,
-} from "./types"
+} from "@/components/codemirror-editor"
 import {
+  ImageEditorDialog,
+  type ImageEditorProps,
+  type ImageEditorResult,
+} from "@/components/image-editor"
+import {
+  LinkDialog,
+  MarkdownStatusBar,
+  MarkdownToolbar,
+  SessionImagesDialog,
+  TOOLBAR_ACTIONS,
   assetUrl,
+  computeListEnter,
+  computeListTab,
+  executeToolbarAction,
   fileToUploadedImage,
   syncImageReferences,
-} from "./utils/image-tracker"
-import {
-  handleMarkdownListEnter,
-  handleMarkdownListTab,
-} from "./utils/list-continuation"
+  type MarkdownEditorAdapter,
+  type MarkdownEditorStats,
+  type TextEditResult,
+  type ToolbarConfig,
+  type UploadedImage,
+} from "@/components/markdown-toolbar"
+import { Label } from "@/components/ui/label"
+import { Spinner } from "@/components/ui/spinner"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { cn } from "@/lib/utils"
+
+export interface MarkdownEditorValue {
+  content: string
+  uploadedImages: UploadedImage[]
+}
+
+export type MarkdownViewMode = "edit" | "split" | "preview"
+
+export interface MarkdownEditorProps {
+  /** Markdown state with content and tracked images, or plain string */
+  value?: MarkdownEditorValue | string
+  /** Initial value if uncontrolled */
+  defaultValue?: MarkdownEditorValue | string
+  /** Callback fired whenever content or images change */
+  onChange?: (value: MarkdownEditorValue) => void
+  /** Simplified callback if parent only cares about content string */
+  onContentChange?: (content: string) => void
+  /** Callback fired on editor blur */
+  onBlur?: () => void
+  /** Optional form label */
+  label?: string
+  /** Optional description or helper text */
+  description?: string
+  /** Required field indicator */
+  required?: boolean
+  /** Custom action slot next to label */
+  labelAction?: React.ReactNode
+  /** Custom validator error node or string */
+  validator?: React.ReactNode
+  /** Placeholder when editor is empty */
+  placeholder?: string
+  /** HTML input id */
+  id?: string
+  /** Total height of the editor container */
+  height?: string | number
+  /** Min height of the editor area */
+  minHeight?: string | number
+  /** Additional container classes */
+  className?: string
+  /** Additional classes for the toolbar */
+  toolbarClassName?: string
+  /** Additional classes for the CodeMirror surface wrapper */
+  editorClassName?: string
+  /** Additional classes for the footer status bar */
+  footerClassName?: string
+  /** Disables editing */
+  readOnly?: boolean
+  /** Shows loading spinner overlay */
+  isLoading?: boolean
+  /** Toolbar preset or custom item array */
+  toolbar?: boolean | ToolbarConfig
+  /** Custom trailing actions rendered on the right side of the toolbar */
+  extraToolbarActions?: React.ReactNode
+  /** Show the footer stats bar. Defaults to true */
+  showFooter?: boolean
+  /** Custom footer renderer */
+  renderFooter?: (stats: MarkdownEditorStats) => React.ReactNode
+  /** Show editor line numbers. Defaults to true (overridden by editorOptions.lineNumbers) */
+  showLineNumbers?: boolean
+  /** Whether to show the session images button in toolbar and footer. Defaults to true */
+  showSessionImages?: boolean
+  /** Enable drag-and-drop image embedding. Defaults to true */
+  allowImageDrop?: boolean
+  /** Enable clipboard image paste. Defaults to true */
+  allowImagePaste?: boolean
+  /** Custom image upload/storage handler (defaults to offline data-URI embedding) */
+  onImageUpload?: (file: File) => Promise<UploadedImage>
+  /** Customization props passed through to the built-in ImageEditorDialog */
+  imageEditorProps?: Partial<Omit<ImageEditorProps, "onApply" | "onCancel">>
+  /** Unique editor path; keeps undo history when the editor is re-mounted */
+  modelPath?: string
+  /** Extra CodeMirror options (font size, word wrap, line numbers...) */
+  editorOptions?: CodeMirrorEditorOptions
+  /** Called with the CodeMirror EditorView instance once mounted */
+  onEditorReady?: (view: EditorView) => void
+  /** Optional save handler triggered by Mod+S shortcut */
+  onSave?: (value: MarkdownEditorValue) => void | Promise<void>
+}
 
 function toCodeMirrorKey(shortcut: string): string {
   const parts = shortcut.split("+").map((p) => p.trim())
@@ -43,6 +122,36 @@ function toCodeMirrorKey(shortcut: string): string {
   return [...parts, normalizedKey].join("-")
 }
 
+function applyTextEditToView(view: EditorView, edit: TextEditResult) {
+  const doc = view.state.doc.toString()
+  let prefix = 0
+  const minLen = Math.min(doc.length, edit.value.length)
+  while (prefix < minLen && doc[prefix] === edit.value[prefix]) {
+    prefix++
+  }
+  let suffix = 0
+  while (
+    suffix < minLen - prefix &&
+    doc[doc.length - 1 - suffix] === edit.value[edit.value.length - 1 - suffix]
+  ) {
+    suffix++
+  }
+
+  view.dispatch({
+    changes: {
+      from: prefix,
+      to: doc.length - suffix,
+      insert: edit.value.slice(prefix, edit.value.length - suffix),
+    },
+    selection: { anchor: edit.selectionStart, head: edit.selectionEnd },
+    scrollIntoView: true,
+  })
+}
+
+/**
+ * CodeMirror-backed Markdown editor composing `@bharath-ui/markdown-toolbar`
+ * and `@bharath-ui/image-editor` with drag-drop/paste image embedding.
+ */
 export function MarkdownEditor({
   value,
   defaultValue,
@@ -124,6 +233,22 @@ export function MarkdownEditor({
     useState(false)
   const [selectedTextForLink, setSelectedTextForLink] = useState("")
   const [isUploadingDrop, setIsUploadingDrop] = useState(false)
+  const [historyDepth, setHistoryDepth] = useState({
+    canUndo: false,
+    canRedo: false,
+  })
+
+  const syncHistoryDepth = useCallback((view?: EditorView | null) => {
+    const v = view ?? editorRef.current?.getView()
+    if (!v) return
+    const nextUndo = undoDepth(v.state) > 0
+    const nextRedo = redoDepth(v.state) > 0
+    setHistoryDepth((prev) =>
+      prev.canUndo === nextUndo && prev.canRedo === nextRedo
+        ? prev
+        : { canUndo: nextUndo, canRedo: nextRedo }
+    )
+  }, [])
 
   const updateState = useCallback(
     (updater: (prev: MarkdownEditorValue) => MarkdownEditorValue) => {
@@ -141,53 +266,39 @@ export function MarkdownEditor({
 
   const handleContentChange = useCallback(
     (newContent: string) => {
+      syncHistoryDepth()
       if (isProgrammaticEditRef.current) return
       updateState((prev) => ({ ...prev, content: newContent }))
     },
-    [updateState]
+    [syncHistoryDepth, updateState]
   )
 
-  const handleExecuteAction = useCallback((action: ToolbarActionDef) => {
-    const editor = editorRef.current
-    if (!editor) return
+  const adapter = useMemo<MarkdownEditorAdapter>(
+    () => ({
+      getValue: () => editorRef.current?.getValue() ?? "",
+      getSelectedText: () => editorRef.current?.getSelectedText() ?? "",
+      insertText: (text) => editorRef.current?.insertText(text),
+      wrapSelection: (before, after, defaultText) =>
+        editorRef.current?.wrapSelection(before, after, defaultText),
+      replaceCurrentLine: (updater) =>
+        editorRef.current?.replaceCurrentLine(updater),
+      undo: () => {
+        editorRef.current?.undo()
+        syncHistoryDepth()
+      },
+      redo: () => {
+        editorRef.current?.redo()
+        syncHistoryDepth()
+      },
+      focus: () => editorRef.current?.focus(),
+      canUndo: historyDepth.canUndo,
+      canRedo: historyDepth.canRedo,
+    }),
+    [historyDepth.canRedo, historyDepth.canUndo, syncHistoryDepth]
+  )
 
-    if (action.id === "undo") {
-      editor.undo()
-      return
-    }
-    if (action.id === "redo") {
-      editor.redo()
-      return
-    }
-
-    if (action.type === "heading" && action.level) {
-      const hashes = "#".repeat(action.level) + " "
-      editor.replaceCurrentLine((line) => {
-        if (line.startsWith(hashes)) return line.slice(hashes.length)
-        const cleanLine = line.replace(/^#{1,6}\s*/, "")
-        return `${hashes}${cleanLine || action.fallback || ""}`
-      })
-      return
-    }
-
-    if (action.id === "hr") {
-      editor.insertText("\n---\n")
-      return
-    }
-
-    if (action.id === "table") {
-      editor.insertText(action.prefix || "")
-      return
-    }
-
-    if (action.prefix || action.suffix) {
-      editor.wrapSelection(
-        action.prefix || "",
-        action.suffix || "",
-        action.fallback
-      )
-    }
-  }, [])
+  const adapterRef = useRef(adapter)
+  adapterRef.current = adapter
 
   const handleOpenLinkDialog = useCallback(() => {
     setSelectedTextForLink(editorRef.current?.getSelectedText() ?? "")
@@ -202,14 +313,47 @@ export function MarkdownEditor({
   // while the editor itself has focus.
   const editorKeybindings = useMemo<KeyBinding[]>(() => {
     const bindings: KeyBinding[] = [
-      { key: "Enter", run: (view) => handleMarkdownListEnter(view) },
-      { key: "Tab", run: (view) => handleMarkdownListTab(view, false) },
-      { key: "Shift-Tab", run: (view) => handleMarkdownListTab(view, true) },
+      {
+        key: "Enter",
+        run: (view) => {
+          const { from, to } = view.state.selection.main
+          const edit = computeListEnter(view.state.doc.toString(), from, to)
+          if (!edit) return false
+          applyTextEditToView(view, edit)
+          return true
+        },
+      },
+      {
+        key: "Tab",
+        run: (view) => {
+          const edit = computeListTab(
+            view.state.doc.toString(),
+            view.state.selection.main.head,
+            false
+          )
+          if (!edit) return false
+          applyTextEditToView(view, edit)
+          return true
+        },
+      },
+      {
+        key: "Shift-Tab",
+        run: (view) => {
+          const edit = computeListTab(
+            view.state.doc.toString(),
+            view.state.selection.main.head,
+            true
+          )
+          if (!edit) return false
+          applyTextEditToView(view, edit)
+          return true
+        },
+      },
       ...TOOLBAR_ACTIONS.filter((a) => Boolean(a.shortcut)).map((action) => ({
         key: toCodeMirrorKey(action.shortcut!),
         preventDefault: true,
         run: () => {
-          handleExecuteAction(action)
+          executeToolbarAction(adapterRef.current, action)
           return true
         },
       })),
@@ -243,13 +387,14 @@ export function MarkdownEditor({
     }
 
     return bindings
-  }, [handleExecuteAction, handleOpenLinkDialog, handleOpenImageDialog, onSave])
+  }, [handleOpenLinkDialog, handleOpenImageDialog, onSave])
 
   const handleEditorReady = useCallback(
     (view: EditorView) => {
+      syncHistoryDepth(view)
       onEditorReady?.(view)
     },
-    [onEditorReady]
+    [onEditorReady, syncHistoryDepth]
   )
 
   const handleInsertText = useCallback(
@@ -272,6 +417,7 @@ export function MarkdownEditor({
             : prev.uploadedImages,
         }))
         isProgrammaticEditRef.current = false
+        syncHistoryDepth()
       } else {
         updateState((prev) => ({
           ...prev,
@@ -289,7 +435,7 @@ export function MarkdownEditor({
         }))
       }
     },
-    [updateState]
+    [syncHistoryDepth, updateState]
   )
 
   const uploadImage = useCallback(
@@ -379,15 +525,38 @@ export function MarkdownEditor({
 
   const handleDeleteSessionImage = useCallback(
     (fileId: string) => {
+      const removed = latestStateRef.current.uploadedImages.find(
+        (img) => img.fileId === fileId
+      )
       updateState((prev) => ({
         ...prev,
         uploadedImages: prev.uploadedImages.filter(
           (img) => img.fileId !== fileId
         ),
       }))
+      if (removed) {
+        toast.success("Image Removed", {
+          description: `${removed.originalFileName} was removed from the document.`,
+        })
+      }
     },
     [updateState]
   )
+
+  const handlePurgeUnusedImages = useCallback(async () => {
+    const { referencedImages, unusedCount } = syncImageReferences(
+      latestStateRef.current.content,
+      latestStateRef.current.uploadedImages
+    )
+    if (unusedCount === 0) return
+    updateState((prev) => ({
+      ...prev,
+      uploadedImages: referencedImages,
+    }))
+    toast.success("Unused Images Removed", {
+      description: `Removed ${unusedCount} unused image(s).`,
+    })
+  }, [updateState])
 
   const stats = useMemo<MarkdownEditorStats>(() => {
     const chars = content.length
@@ -467,9 +636,9 @@ export function MarkdownEditor({
           )}
         >
           <MarkdownToolbar
+            adapter={adapter}
             toolbar={toolbar}
             showSessionImages={showSessionImages}
-            onExecuteAction={handleExecuteAction}
             onOpenLinkDialog={handleOpenLinkDialog}
             onOpenImageDialog={handleOpenImageDialog}
             onOpenSessionImagesDialog={() => setIsSessionImagesDialogOpen(true)}
@@ -537,8 +706,8 @@ export function MarkdownEditor({
         {validator && <div className="pt-1">{validator}</div>}
 
         <LinkDialog
-          isOpen={isLinkDialogOpen}
-          onClose={() => setIsLinkDialogOpen(false)}
+          open={isLinkDialogOpen}
+          onOpenChange={setIsLinkDialogOpen}
           onSubmit={(linkMarkdown) => handleInsertText(linkMarkdown)}
           initialText={selectedTextForLink}
         />
@@ -551,16 +720,31 @@ export function MarkdownEditor({
             setIsImageUploadDialogOpen(open)
             if (!open) setEditingImageFile(null)
           }}
+          onStatus={(event) => {
+            imageEditorProps?.onStatus?.(event)
+            if (event.type === "pasted") {
+              toast.success("Image Pasted", { description: event.message })
+            }
+          }}
           onApply={handleImageApply}
         />
 
         <SessionImagesDialog
-          isOpen={isSessionImagesDialogOpen}
-          onClose={() => setIsSessionImagesDialogOpen(false)}
+          open={isSessionImagesDialogOpen}
+          onOpenChange={setIsSessionImagesDialogOpen}
           content={content}
           images={uploadedImages}
-          onInsertImage={(imgMd) => handleInsertText(`\n${imgMd}\n`)}
+          onInsertImage={(imgMd) => {
+            handleInsertText(`\n${imgMd}\n`)
+            toast.success("Image Inserted", {
+              description: "Inserted image reference into editor.",
+            })
+          }}
           onDeleteImage={handleDeleteSessionImage}
+          onPurgeUnused={handlePurgeUnusedImages}
+          onError={(err) => {
+            toast.error("Image Cleanup Failed", { description: err.message })
+          }}
         />
       </div>
     </TooltipProvider>

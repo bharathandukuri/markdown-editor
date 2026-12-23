@@ -1,18 +1,20 @@
 import * as React from "react"
+import { cn } from "@/lib/utils"
+import { Kbd } from "@/components/ui/kbd"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { Kbd } from "@/components/ui/kbd"
-import { cn } from "@/lib/utils"
-import { formatShortcut, type ToolbarActionDef } from "./markdown-config"
+import { formatShortcut } from "./toolbar-config"
+import type { ToolbarActionDef } from "./types"
 
 export interface ToolbarActionProps {
   action: ToolbarActionDef
   onExecute: (action: ToolbarActionDef) => void
   disabled?: boolean
   isActive?: boolean
+  showShortcut?: boolean
   className?: string
 }
 
@@ -21,6 +23,7 @@ export const ToolbarAction = React.memo(function ToolbarAction({
   onExecute,
   disabled = false,
   isActive = false,
+  showShortcut = true,
   className,
 }: ToolbarActionProps) {
   const Icon = action.icon
@@ -46,7 +49,7 @@ export const ToolbarAction = React.memo(function ToolbarAction({
       <TooltipContent side="top" className="rounded-md text-xs">
         <div className="flex items-center gap-1.5 font-medium">
           <span>{action.label}</span>
-          {action.shortcut && (
+          {showShortcut && action.shortcut && (
             <Kbd className="h-4 px-1 font-mono text-[10px]">
               {formatShortcut(action.shortcut)}
             </Kbd>

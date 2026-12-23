@@ -1,0 +1,190 @@
+/*
+ * Centralized custom styles & CSS variables for bharath-ui registry components.
+ * Customize typography, callouts, Mermaid containers, crop stage, and task checks here
+ * or override these variables in your global.css / index.css.
+ */
+
+:root {
+  --typeset-docs-size: 0.9375rem;
+  --typeset-docs-leading: 1.75;
+  --typeset-docs-flow: 1.25em;
+  --reading-font: Georgia, "Times New Roman", serif;
+
+  --callout-radius: var(--radius, 0.625rem);
+  --callout-border-width: 3px;
+
+  --mermaid-bg: var(--card);
+  --mermaid-border: var(--border);
+  --mermaid-radius: var(--radius, 0.625rem);
+  --mermaid-padding: 1rem;
+
+  --image-editor-stage-bg: oklch(0.145 0 0);
+  --image-editor-scrim: rgb(0 0 0 / 0.65);
+}
+
+/* Typeset preset for MarkdownPreview */
+.typeset-docs {
+  --typeset-font-body: var(--font-sans, inherit);
+  --typeset-font-heading: var(--font-sans, inherit);
+  --typeset-font-mono: var(--font-mono, ui-monospace, monospace);
+  --typeset-size: var(--typeset-docs-size);
+  --typeset-leading: var(--typeset-docs-leading);
+  --typeset-flow: var(--typeset-docs-flow);
+}
+
+.typeset-docs[data-font="serif"] {
+  --typeset-font-body: var(--reading-font);
+  --typeset-size: 1.0625rem;
+}
+
+/* Interactive task checkboxes & KaTeX/footnotes inside typeset */
+.typeset li.task-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55em;
+  padding-inline-start: 0;
+}
+
+.typeset li.task-list-item[data-done="true"] > .task-body {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
+}
+
+.typeset .task-body > p {
+  display: inline;
+}
+
+.typeset .task-check {
+  flex: none;
+  margin-top: 0.42em;
+  width: 1.05em;
+  height: 1.05em;
+  border-radius: 0.3em;
+  border: 1.5px solid var(--input);
+  background: var(--card);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.12s;
+  color: var(--primary-foreground);
+}
+
+.typeset .task-check:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.typeset .task-check:not(:disabled):hover {
+  border-color: var(--primary);
+}
+
+.typeset .task-check[aria-checked="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.typeset .task-check svg {
+  width: 0.75em;
+  height: 0.75em;
+}
+
+.typeset .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.3em 0;
+}
+
+.typeset section[data-footnotes] h2 {
+  display: none;
+}
+
+/* Callouts */
+[data-slot="markdown-callout"] {
+  margin-block-start: var(--typeset-flow, 1.25em);
+  border: 1px solid color-mix(in oklab, var(--callout-color) 35%, transparent);
+  background: color-mix(in oklab, var(--callout-color) 8%, var(--card));
+  border-left: var(--callout-border-width) solid var(--callout-color);
+  border-radius: var(--callout-radius);
+  padding: 0.7em 1em;
+  font-family: var(--font-sans, inherit);
+  font-size: 0.94em;
+}
+
+[data-slot="markdown-callout-title"] {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 600;
+  color: var(--callout-color);
+  margin-bottom: 0.25em;
+}
+
+[data-slot="markdown-callout-title"] svg {
+  width: 1.05em;
+  height: 1.05em;
+}
+
+[data-slot="markdown-callout"] > * + * {
+  margin-block-start: 0.5em;
+}
+
+/* Mermaid Renderer */
+[data-slot="mermaid-renderer"] {
+  margin-block-start: var(--typeset-flow, 1.25em);
+  position: relative;
+  border: 1px solid var(--mermaid-border);
+  border-radius: var(--mermaid-radius);
+  background: var(--mermaid-bg);
+  padding: var(--mermaid-padding);
+  display: flex;
+  justify-content: center;
+}
+
+[data-slot="mermaid-renderer"] svg {
+  max-width: 100%;
+  height: auto;
+}
+
+[data-slot="mermaid-tools"] {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  gap: 0.25rem;
+  opacity: 0.65;
+  transition: opacity 0.15s;
+}
+
+[data-slot="mermaid-renderer"]:hover [data-slot="mermaid-tools"],
+[data-slot="mermaid-renderer"]:focus-within [data-slot="mermaid-tools"] {
+  opacity: 1;
+}
+
+/* Image Editor Stage */
+[data-slot="image-editor-stage"] {
+  background-color: var(--image-editor-stage-bg);
+}
+
+[data-slot="image-crop-selection"] {
+  box-shadow: 0 0 0 9999px var(--image-editor-scrim);
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+}
+
+@media print {
+  [data-slot="code-block"] [data-slot="code-block-content"] {
+    overflow: visible !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+  }
+
+  [data-slot="code-block"],
+  [data-slot="markdown-callout"],
+  [data-slot="mermaid-renderer"],
+  img {
+    break-inside: avoid;
+  }
+}

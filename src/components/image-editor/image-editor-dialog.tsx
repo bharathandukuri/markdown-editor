@@ -1,3 +1,5 @@
+"use client"
+
 import * as React from "react"
 import { Image as ImageIcon, Upload } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -27,6 +29,7 @@ export function ImageEditorDialog({
     height: number
   } | null>(null)
   const [isApplying, setIsApplying] = React.useState(false)
+  const applyingRef = React.useRef(false)
 
   const resolvedOpen = open ?? isOpen ?? false
   const hasImage =
@@ -35,8 +38,14 @@ export function ImageEditorDialog({
       (initialFile && initialFile.type.startsWith("image/")) || initialSrc
     )
 
+  const closeDialog = React.useCallback(() => {
+    setDimensions(null)
+    onOpenChange?.(false)
+    onClose?.()
+  }, [onOpenChange, onClose])
+
   const handleOpenChange = (next: boolean) => {
-    if (!next && isApplying) return
+    if (!next && applyingRef.current) return
     onOpenChange?.(next)
     if (!next) {
       setDimensions(null)
@@ -45,11 +54,14 @@ export function ImageEditorDialog({
   }
 
   const handleApply = async (result: ImageEditorResult) => {
+    applyingRef.current = true
     setIsApplying(true)
     try {
       await onApply(result)
-      handleOpenChange(false)
+      applyingRef.current = false
+      closeDialog()
     } finally {
+      applyingRef.current = false
       setIsApplying(false)
     }
   }

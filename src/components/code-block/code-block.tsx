@@ -1,9 +1,11 @@
+"use client"
+
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
-
-import { Button } from "@/components/ui/button"
 import { CheckIcon, CopyIcon } from "lucide-react"
+import { cn } from "@/lib/utils"
+import { useHighlightedCode } from "@/hooks/use-highlighted-code"
+import { Button } from "@/components/ui/button"
 
 const codeBlockVariants = cva(
   "group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg text-sm has-[>[data-slot=code-block-content]:focus-visible]:ring-3 has-[>[data-slot=code-block-content]:focus-visible]:ring-ring/50 data-[size=sm]:text-xs",
@@ -74,7 +76,7 @@ function CodeBlockActions({
     <div
       data-slot="code-block-actions"
       className={cn(
-        "-my-1 ms-auto -me-1.5 flex shrink-0 items-center gap-1 [[data-slot=code-block]>&]:absolute [[data-slot=code-block]>&]:end-2 [[data-slot=code-block]>&]:top-2 [[data-slot=code-block]>&]:z-10 [[data-slot=code-block]>&]:m-0 [[data-slot=code-block]>&]:opacity-0 [[data-slot=code-block]>&]:transition-opacity [[data-slot=code-block]>&]:group-focus-within/code-block:opacity-100 [[data-slot=code-block]>&]:group-hover/code-block:opacity-100 group-data-[size=sm]/code-block:[[data-slot=code-block]>&]:end-1.5 group-data-[size=sm]/code-block:[[data-slot=code-block]>&]:top-1.5 [[data-slot=code-block]>&]:pointer-coarse:opacity-100 [[data-slot=code-block]>&]:*:[button]:bg-background [[data-slot=code-block]>&]:*:[button]:ring-1 [[data-slot=code-block]>&]:*:[button]:ring-foreground/10",
+        "-my-1 ms-auto -me-1.5 flex shrink-0 items-center gap-1 [[data-slot=code-block]>&]:absolute [[data-slot=code-block]>&]:end-2 [[data-slot=code-block]>&]:top-2 [[data-slot=code-block]>&]:z-10 [[data-slot=code-block]>&]:m-0 [[data-slot=code-block]>&]:opacity-70 [[data-slot=code-block]>&]:transition-opacity [[data-slot=code-block]>&]:group-focus-within/code-block:opacity-100 [[data-slot=code-block]>&]:group-hover/code-block:opacity-100 group-data-[size=sm]/code-block:[[data-slot=code-block]>&]:end-1.5 group-data-[size=sm]/code-block:[[data-slot=code-block]>&]:top-1.5 [[data-slot=code-block]>&]:pointer-coarse:opacity-100 [[data-slot=code-block]>&]:*:[button]:bg-background/90 [[data-slot=code-block]>&]:*:[button]:ring-1 [[data-slot=code-block]>&]:*:[button]:ring-foreground/10",
         className
       )}
       {...props}
@@ -86,20 +88,23 @@ function CodeBlockCopyButton({
   value,
   variant = "ghost",
   size = "icon-xs",
+  copiedDuration = 2000,
+  onCopy,
   className,
   onClick,
   ...props
-}: React.ComponentProps<typeof Button> & { value: string }) {
+}: Omit<React.ComponentProps<typeof Button>, "onCopy"> & {
+  value: string
+  copiedDuration?: number
+  onCopy?: (value: string) => void
+}) {
   const [copied, setCopied] = React.useState(false)
 
   React.useEffect(() => {
-    if (!copied) {
-      return
-    }
-
-    const timeout = setTimeout(() => setCopied(false), 2000)
+    if (!copied) return
+    const timeout = setTimeout(() => setCopied(false), copiedDuration)
     return () => clearTimeout(timeout)
-  }, [copied])
+  }, [copied, copiedDuration])
 
   return (
     <>
@@ -113,19 +118,16 @@ function CodeBlockCopyButton({
         onClick={(event) => {
           onClick?.(event)
           navigator.clipboard
-            .writeText(value)
-            .then(() => setCopied(true))
+            ?.writeText(value)
+            .then(() => {
+              setCopied(true)
+              onCopy?.(value)
+            })
             .catch(() => {})
         }}
         {...props}
       >
-        {copied ? (
-          <CheckIcon
-          />
-        ) : (
-          <CopyIcon
-          />
-        )}
+        {copied ? <CheckIcon /> : <CopyIcon />}
       </Button>
       <span aria-live="polite" className="sr-only">
         {copied ? "Copied" : ""}
@@ -201,7 +203,6 @@ function CodeBlockLine({
   children,
   ...props
 }: React.ComponentProps<"span"> & VariantProps<typeof codeBlockLineVariants>) {
-  // An empty line holds a newline so copying a selection keeps blank lines.
   const empty =
     children === undefined ||
     children === null ||
@@ -235,6 +236,99 @@ function CodeBlockFooter({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+export interface HighlightedCodeBlockProps {
+  code: string
+  language?: string
+  filename?: string
+  lineNumbers?: boolean
+  startLine?: number
+  wrap?: boolean
+  variant?: "default" | "destructive"
+  size?: "default" | "sm"
+  themes?: { light: string; dark: string }
+  highlightLines?: number[]
+  addedLines?: number[]
+  removedLines?: number[]
+  showCopy?: boolean
+  onCopy?: (code: string) => void
+  footer?: React.ReactNode
+  className?: string
+  contentClassName?: string
+}
+
+function HighlightedCodeBlock({
+  code,
+  language = "",
+  filename,
+  lineNumbers = true,
+  startLine = 1,
+  wrap = false,
+  variant = "default",
+  size = "default",
+  themes,
+  highlightLines,
+  addedLines,
+  removedLines,
+  showCopy = true,
+  onCopy,
+  footer,
+  className,
+  contentClassName,
+}: HighlightedCodeBlockProps) {
+  const lines = useHighlightedCode(code, language, themes)
+  const title = filename ?? (language || undefined)
+
+  const getLineVariant = (lineNum: number) => {
+    if (addedLines?.includes(lineNum)) return "added"
+    if (removedLines?.includes(lineNum)) return "removed"
+    if (highlightLines?.includes(lineNum)) return "highlighted"
+    return "default"
+  }
+
+  return (
+    <CodeBlock
+      variant={variant}
+      size={size}
+      className={cn("bg-muted/25 dark:bg-muted/15", className)}
+    >
+      {title ? (
+        <CodeBlockHeader className="border-b border-border/60 bg-muted/40 px-3 py-1.5 pt-1.5">
+          <CodeBlockTitle className="font-mono text-xs text-muted-foreground">
+            {title}
+          </CodeBlockTitle>
+          {showCopy && (
+            <CodeBlockActions>
+              <CodeBlockCopyButton value={code} onCopy={onCopy} />
+            </CodeBlockActions>
+          )}
+        </CodeBlockHeader>
+      ) : (
+        showCopy && (
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={code} onCopy={onCopy} />
+          </CodeBlockActions>
+        )
+      )}
+      <CodeBlockContent
+        lineNumbers={lineNumbers}
+        startLine={startLine}
+        wrap={wrap}
+        className={cn("text-[13px] leading-relaxed", contentClassName)}
+      >
+        {lines.map((line, index) => (
+          <CodeBlockLine
+            key={index}
+            variant={getLineVariant(startLine + index)}
+          >
+            {line}
+          </CodeBlockLine>
+        ))}
+      </CodeBlockContent>
+      {footer && <CodeBlockFooter>{footer}</CodeBlockFooter>}
+    </CodeBlock>
+  )
+}
+
 export {
   CodeBlock,
   CodeBlockHeader,
@@ -244,4 +338,5 @@ export {
   CodeBlockContent,
   CodeBlockLine,
   CodeBlockFooter,
+  HighlightedCodeBlock,
 }

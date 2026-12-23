@@ -1,6 +1,6 @@
 import * as React from "react"
 import { EditorView } from "@codemirror/view"
-import type { MarkdownViewMode } from "@/components/markdown/types"
+import type { MarkdownViewMode } from "@/components/markdown-editor"
 
 export interface UseScrollSyncOptions {
   mode: MarkdownViewMode

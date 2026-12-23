@@ -1,3 +1,5 @@
+"use client"
+
 import * as React from "react"
 import { cn } from "@/lib/utils"
 import { resolveAspectRatio } from "./canvas-utils"
@@ -76,7 +78,11 @@ export function ImageCropCanvas({
       clientY: e.clientY,
       box: { ...cropBox },
     }
-    ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+    try {
+      ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+    } catch {
+      // ignored
+    }
   }
 
   const handlePointerMove = (e: React.PointerEvent) => {
@@ -92,53 +98,123 @@ export function ImageCropCanvas({
       ((e.clientY - dragStartRef.current.clientY) / rect.height) * 100
     const orig = dragStartRef.current.box
     const next = { ...orig }
-
-    if (dragType === "move") {
-      next.x = Math.max(0, Math.min(100 - orig.w, orig.x + deltaX))
-      next.y = Math.max(0, Math.min(100 - orig.h, orig.y + deltaY))
-    } else if (dragType === "se") {
-      next.w = Math.max(5, Math.min(100 - orig.x, orig.w + deltaX))
-      next.h = Math.max(5, Math.min(100 - orig.y, orig.h + deltaY))
-    } else if (dragType === "nw") {
-      const newX = Math.max(0, Math.min(orig.x + orig.w - 5, orig.x + deltaX))
-      const newY = Math.max(0, Math.min(orig.y + orig.h - 5, orig.y + deltaY))
-      next.w = orig.w + (orig.x - newX)
-      next.h = orig.h + (orig.y - newY)
-      next.x = newX
-      next.y = newY
-    } else if (dragType === "ne") {
-      const newY = Math.max(0, Math.min(orig.y + orig.h - 5, orig.y + deltaY))
-      next.w = Math.max(5, Math.min(100 - orig.x, orig.w + deltaX))
-      next.h = orig.h + (orig.y - newY)
-      next.y = newY
-    } else if (dragType === "sw") {
-      const newX = Math.max(0, Math.min(orig.x + orig.w - 5, orig.x + deltaX))
-      next.w = orig.w + (orig.x - newX)
-      next.h = Math.max(5, Math.min(100 - orig.y, orig.h + deltaY))
-      next.x = newX
-    } else if (dragType === "n") {
-      const newY = Math.max(0, Math.min(orig.y + orig.h - 5, orig.y + deltaY))
-      next.h = orig.h + (orig.y - newY)
-      next.y = newY
-    } else if (dragType === "s") {
-      next.h = Math.max(5, Math.min(100 - orig.y, orig.h + deltaY))
-    } else if (dragType === "w") {
-      const newX = Math.max(0, Math.min(orig.x + orig.w - 5, orig.x + deltaX))
-      next.w = orig.w + (orig.x - newX)
-      next.x = newX
-    } else if (dragType === "e") {
-      next.w = Math.max(5, Math.min(100 - orig.x, orig.w + deltaX))
-    }
+    const clamp = (val: number, min: number, max: number) =>
+      Math.max(min, Math.min(max, val))
 
     const targetRatio = resolveAspectRatio(aspectPreset, customRatio)
-    if (targetRatio !== null) {
+
+    if (dragType === "move") {
+      next.x = clamp(orig.x + deltaX, 0, 100 - orig.w)
+      next.y = clamp(orig.y + deltaY, 0, 100 - orig.h)
+    } else if (targetRatio === null) {
+      if (dragType === "se") {
+        next.w = clamp(orig.w + deltaX, 5, 100 - orig.x)
+        next.h = clamp(orig.h + deltaY, 5, 100 - orig.y)
+      } else if (dragType === "nw") {
+        const newX = clamp(orig.x + deltaX, 0, orig.x + orig.w - 5)
+        const newY = clamp(orig.y + deltaY, 0, orig.y + orig.h - 5)
+        next.w = orig.w + (orig.x - newX)
+        next.h = orig.h + (orig.y - newY)
+        next.x = newX
+        next.y = newY
+      } else if (dragType === "ne") {
+        const newY = clamp(orig.y + deltaY, 0, orig.y + orig.h - 5)
+        next.w = clamp(orig.w + deltaX, 5, 100 - orig.x)
+        next.h = orig.h + (orig.y - newY)
+        next.y = newY
+      } else if (dragType === "sw") {
+        const newX = clamp(orig.x + deltaX, 0, orig.x + orig.w - 5)
+        next.w = orig.w + (orig.x - newX)
+        next.h = clamp(orig.h + deltaY, 5, 100 - orig.y)
+        next.x = newX
+      } else if (dragType === "n") {
+        const newY = clamp(orig.y + deltaY, 0, orig.y + orig.h - 5)
+        next.h = orig.h + (orig.y - newY)
+        next.y = newY
+      } else if (dragType === "s") {
+        next.h = clamp(orig.h + deltaY, 5, 100 - orig.y)
+      } else if (dragType === "w") {
+        const newX = clamp(orig.x + deltaX, 0, orig.x + orig.w - 5)
+        next.w = orig.w + (orig.x - newX)
+        next.x = newX
+      } else if (dragType === "e") {
+        next.w = clamp(orig.w + deltaX, 5, 100 - orig.x)
+      }
+    } else {
       const ratioFactor = imgWidth / (imgHeight || 1) / targetRatio
-      if (dragType === "n" || dragType === "s") {
-        next.w = Math.min(100 - next.x, Math.max(5, next.h / ratioFactor))
-        next.h = Math.min(100 - next.y, next.w * ratioFactor)
-      } else if (dragType !== "move") {
-        next.h = Math.min(100 - next.y, Math.max(5, next.w * ratioFactor))
-        next.w = Math.min(100 - next.x, next.h / ratioFactor)
+      const minW = Math.max(5, 5 / ratioFactor)
+      const minH = minW * ratioFactor
+      const right = orig.x + orig.w
+      const bottom = orig.y + orig.h
+      const centerX = orig.x + orig.w / 2
+      const centerY = orig.y + orig.h / 2
+
+      if (dragType === "se") {
+        const rawW = orig.w + deltaX
+        const rawH = orig.h + deltaY
+        const candW =
+          Math.abs(deltaX) >= Math.abs(deltaY / ratioFactor)
+            ? rawW
+            : rawH / ratioFactor
+        const maxW = Math.min(100 - orig.x, (100 - orig.y) / ratioFactor)
+        next.w = clamp(candW, minW, Math.max(minW, maxW))
+        next.h = next.w * ratioFactor
+      } else if (dragType === "nw") {
+        const rawW = orig.w - deltaX
+        const rawH = orig.h - deltaY
+        const candW =
+          Math.abs(deltaX) >= Math.abs(deltaY / ratioFactor)
+            ? rawW
+            : rawH / ratioFactor
+        const maxW = Math.min(right, bottom / ratioFactor)
+        next.w = clamp(candW, minW, Math.max(minW, maxW))
+        next.h = next.w * ratioFactor
+        next.x = right - next.w
+        next.y = bottom - next.h
+      } else if (dragType === "ne") {
+        const rawW = orig.w + deltaX
+        const rawH = orig.h - deltaY
+        const candW =
+          Math.abs(deltaX) >= Math.abs(deltaY / ratioFactor)
+            ? rawW
+            : rawH / ratioFactor
+        const maxW = Math.min(100 - orig.x, bottom / ratioFactor)
+        next.w = clamp(candW, minW, Math.max(minW, maxW))
+        next.h = next.w * ratioFactor
+        next.y = bottom - next.h
+      } else if (dragType === "sw") {
+        const rawW = orig.w - deltaX
+        const rawH = orig.h + deltaY
+        const candW =
+          Math.abs(deltaX) >= Math.abs(deltaY / ratioFactor)
+            ? rawW
+            : rawH / ratioFactor
+        const maxW = Math.min(right, (100 - orig.y) / ratioFactor)
+        next.w = clamp(candW, minW, Math.max(minW, maxW))
+        next.h = next.w * ratioFactor
+        next.x = right - next.w
+      } else if (dragType === "n") {
+        const maxH = Math.min(bottom, 100 * ratioFactor)
+        next.h = clamp(orig.h - deltaY, minH, Math.max(minH, maxH))
+        next.w = next.h / ratioFactor
+        next.x = clamp(centerX - next.w / 2, 0, 100 - next.w)
+        next.y = bottom - next.h
+      } else if (dragType === "s") {
+        const maxH = Math.min(100 - orig.y, 100 * ratioFactor)
+        next.h = clamp(orig.h + deltaY, minH, Math.max(minH, maxH))
+        next.w = next.h / ratioFactor
+        next.x = clamp(centerX - next.w / 2, 0, 100 - next.w)
+      } else if (dragType === "w") {
+        const maxW = Math.min(right, 100 / ratioFactor)
+        next.w = clamp(orig.w - deltaX, minW, Math.max(minW, maxW))
+        next.h = next.w * ratioFactor
+        next.x = right - next.w
+        next.y = clamp(centerY - next.h / 2, 0, 100 - next.h)
+      } else if (dragType === "e") {
+        const maxW = Math.min(100 - orig.x, 100 / ratioFactor)
+        next.w = clamp(orig.w + deltaX, minW, Math.max(minW, maxW))
+        next.h = next.w * ratioFactor
+        next.y = clamp(centerY - next.h / 2, 0, 100 - next.h)
       }
     }
 
@@ -178,6 +254,7 @@ export function ImageCropCanvas({
         />
 
         <div
+          data-slot="image-crop-selection"
           style={{
             position: "absolute",
             left: `${cropBox.x}%`,
@@ -207,6 +284,7 @@ export function ImageCropCanvas({
           {CORNER_HANDLES.map(({ handle, className: cls }) => (
             <div
               key={handle}
+              data-crop-handle={handle}
               onPointerDown={(e) => handlePointerDown(e, handle)}
               className={cn(
                 "absolute size-4 rounded-xs border-2 border-white bg-primary shadow-sm",
@@ -218,6 +296,7 @@ export function ImageCropCanvas({
           {EDGE_HANDLES.map(({ handle, className: cls }) => (
             <div
               key={handle}
+              data-crop-handle={handle}
               onPointerDown={(e) => handlePointerDown(e, handle)}
               className={cn(
                 "absolute rounded-full border border-white bg-primary shadow-sm",

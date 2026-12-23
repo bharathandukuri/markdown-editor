@@ -1,5 +1,9 @@
-import type { MarkdownEditorValue, UploadedImage } from "@/components/markdown/types"
-import { newAssetId, syncImageReferences } from "@/components/markdown/utils/image-tracker"
+import type { MarkdownEditorValue } from "@/components/markdown-editor"
+import {
+  newAssetId,
+  syncImageReferences,
+  type UploadedImage,
+} from "@/components/markdown-toolbar"
 
 /**
  * One self-contained .md file:

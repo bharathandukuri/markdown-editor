@@ -1,39 +1,26 @@
 import {
   Bold,
-  Italic,
-  Strikethrough,
-  Underline,
-  Subscript,
-  Superscript,
   Heading1,
   Heading2,
   Heading3,
-  Code,
-  SquareCode,
-  Sigma,
-  Pi,
+  Italic,
   List,
   ListOrdered,
-  Quote,
-  Table,
   Minus,
-  Undo,
+  Pi,
+  Quote,
   Redo,
-  type LucideIcon,
+  Sigma,
+  SquareCode,
+  Strikethrough,
+  Subscript,
+  Superscript,
+  Table,
+  Underline,
+  Undo,
+  Code,
 } from "lucide-react"
-
-export interface ToolbarActionDef {
-  id: string
-  label: string
-  icon: LucideIcon
-  shortcut?: string
-  group: "history" | "heading" | "inline" | "code" | "math" | "list" | "insert"
-  type: "inline" | "block" | "heading" | "custom"
-  prefix?: string
-  suffix?: string
-  fallback?: string
-  level?: 1 | 2 | 3
-}
+import type { ToolbarActionDef } from "./types"
 
 const isMac =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -68,7 +55,6 @@ export const TOOLBAR_ACTIONS: ToolbarActionDef[] = [
     group: "history",
     type: "custom",
   },
-
   {
     id: "h1",
     label: "Heading 1",
@@ -99,7 +85,6 @@ export const TOOLBAR_ACTIONS: ToolbarActionDef[] = [
     level: 3,
     fallback: "Heading 3",
   },
-
   {
     id: "bold",
     label: "Bold",
@@ -166,7 +151,6 @@ export const TOOLBAR_ACTIONS: ToolbarActionDef[] = [
     suffix: "</sup>",
     fallback: "superscript",
   },
-
   {
     id: "inline-code",
     label: "Inline Code",
@@ -185,11 +169,10 @@ export const TOOLBAR_ACTIONS: ToolbarActionDef[] = [
     shortcut: "Mod+Alt+Shift+C",
     group: "code",
     type: "block",
-    prefix: "\n```java\n",
+    prefix: "\n```ts\n",
     suffix: "\n```\n",
     fallback: "// Write code here",
   },
-
   {
     id: "inline-math",
     label: "Inline Math (LaTeX)",
@@ -212,7 +195,6 @@ export const TOOLBAR_ACTIONS: ToolbarActionDef[] = [
     suffix: "\n$$\n",
     fallback: "\\sum_{i=1}^{n} x_i",
   },
-
   {
     id: "bullet-list",
     label: "Bullet List",
@@ -235,7 +217,6 @@ export const TOOLBAR_ACTIONS: ToolbarActionDef[] = [
     suffix: "\n",
     fallback: "First item",
   },
-
   {
     id: "quote",
     label: "Quote",

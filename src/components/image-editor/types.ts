@@ -1,3 +1,5 @@
+import type * as React from "react"
+
 export type AspectPreset = "free" | "1:1" | "4:3" | "16:9" | "custom"
 
 export type DragHandle =
@@ -32,6 +34,12 @@ export interface ImageEditorResult {
   wasModified: boolean
 }
 
+export interface ImageEditorStatusEvent {
+  type: "pasted" | "loaded" | "reset"
+  message: string
+  file?: File
+}
+
 export interface ImageEditorProps {
   /** Preloaded image file to open directly into the editor */
   initialFile?: File | null
@@ -45,6 +53,10 @@ export interface ImageEditorProps {
   defaultAspect?: AspectPreset
   /** Initial custom ratio when "custom" preset is used. Defaults to 3:2 */
   defaultCustomRatio?: CustomAspectRatio
+  /** Output MIME strategy. "auto" preserves JPEG/WebP and encodes others as PNG */
+  outputMime?: "auto" | "image/png" | "image/jpeg" | "image/webp"
+  /** Output encoder quality (0..1) for lossy formats. Defaults to 0.92 */
+  outputQuality?: number
   /** Maximum accepted file size in bytes. Defaults to 10MB */
   maxFileSizeBytes?: number
   /** Show the alt-text input bar. Defaults to true */
@@ -53,9 +65,13 @@ export interface ImageEditorProps {
   allowTransform?: boolean
   /** Listen for clipboard image paste. Defaults to true */
   allowPaste?: boolean
+  /** Enable drag-and-drop file upload. Defaults to true */
+  allowDrop?: boolean
   /** Render the built-in top header when used standalone. Defaults to false */
   showHeader?: boolean
-  /** Primary action button label. Defaults to "Apply & Insert" */
+  /** Show image pixel dimensions in the footer/header. Defaults to true */
+  showDimensions?: boolean
+  /** Primary action button label. Defaults to "Apply & Insert Image" */
   submitLabel?: string
   /** Cancel action button label. Defaults to "Cancel" */
   cancelLabel?: string
@@ -65,10 +81,14 @@ export interface ImageEditorProps {
   onApply: (result: ImageEditorResult) => void | Promise<void>
   /** Optional cancel handler (shows Cancel button when provided) */
   onCancel?: () => void
-  /** Optional error callback (defaults to toast notification) */
+  /** Optional error callback (e.g. connect to your toast/alert UI) */
   onError?: (error: Error) => void
+  /** Optional status callback for non-error events (paste, load, reset) */
+  onStatus?: (event: ImageEditorStatusEvent) => void
   /** Notifies parent when an image is loaded or cleared (useful for dialog sizing) */
   onImageChange?: (dimensions: { width: number; height: number } | null) => void
+  /** Optional custom toolbar slot appended to the right side of the editor toolbar */
+  renderToolbarExtra?: React.ReactNode
   /** Additional classes for the root container */
   className?: string
   /** Additional classes for the canvas stage */
